@@ -1,0 +1,9 @@
+{
+  "name": "less",
+  "version": "643",
+  "origin": "greenwoodsoftware (CentOS Stream less)",
+  "role": "admin",
+  "url": "https://www.greenwoodsoftware.com/less/less-643.tar.gz",
+  "tarball": "less-643.tar.gz",
+  "local": false
+}

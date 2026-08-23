@@ -1,0 +1,9 @@
+{
+  "name": "openssl",
+  "version": "3.0.15",
+  "origin": "openssl.org (CentOS Stream openssl)",
+  "role": "lib",
+  "url": "https://github.com/openssl/openssl/releases/download/openssl-3.0.15/openssl-3.0.15.tar.gz",
+  "tarball": "openssl-3.0.15.tar.gz",
+  "local": false
+}

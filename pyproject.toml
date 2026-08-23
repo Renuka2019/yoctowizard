@@ -1,0 +1,26 @@
+[project]
+name = "yoctowizard"
+version = "0.2.0"
+description = "Build Yocto recipes from git packages (spec + SOURCES) and produce RPMs."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.1",
+    "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+yoctowizard = "yoctowizard.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["yoctowizard*"]
+
+[tool.setuptools.package-data]
+yoctowizard = ["templates/*", "data/*.json"]

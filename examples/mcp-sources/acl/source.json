@@ -1,0 +1,9 @@
+{
+  "name": "acl",
+  "version": "2.3.1",
+  "origin": "savannah (CentOS Stream acl)",
+  "role": "lib",
+  "url": "https://download.savannah.nongnu.org/releases/acl/acl-2.3.1.tar.xz",
+  "tarball": "acl-2.3.1.tar.xz",
+  "local": false
+}

@@ -1,0 +1,9 @@
+{
+  "name": "iputils",
+  "version": "20240117",
+  "origin": "github iputils (CentOS Stream iputils)",
+  "role": "network",
+  "url": "https://github.com/iputils/iputils/archive/refs/tags/20240117.tar.gz",
+  "tarball": "iputils-20240117.tar.gz",
+  "local": false
+}

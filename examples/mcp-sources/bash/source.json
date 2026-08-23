@@ -1,0 +1,9 @@
+{
+  "name": "bash",
+  "version": "5.2.21",
+  "origin": "GNU (CentOS Stream bash)",
+  "role": "shell-core",
+  "url": "https://ftp.gnu.org/gnu/bash/bash-5.2.21.tar.gz",
+  "tarball": "bash-5.2.21.tar.gz",
+  "local": false
+}

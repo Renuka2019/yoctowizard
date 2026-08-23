@@ -1,0 +1,9 @@
+{
+  "name": "attr",
+  "version": "2.5.1",
+  "origin": "savannah (CentOS Stream attr)",
+  "role": "lib",
+  "url": "https://download.savannah.nongnu.org/releases/attr/attr-2.5.1.tar.gz",
+  "tarball": "attr-2.5.1.tar.gz",
+  "local": false
+}

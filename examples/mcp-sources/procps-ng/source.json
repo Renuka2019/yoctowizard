@@ -1,0 +1,9 @@
+{
+  "name": "procps-ng",
+  "version": "4.0.4",
+  "origin": "SourceForge (CentOS Stream procps-ng)",
+  "role": "admin",
+  "url": "https://sourceforge.net/projects/procps-ng/files/Production/procps-ng-4.0.4.tar.xz/download",
+  "tarball": "procps-ng-4.0.4.tar.xz",
+  "local": false
+}

@@ -1,0 +1,7 @@
+BBPATH .= ":${LAYERDIR}"
+BBFILES += "${LAYERDIR}/recipes-*/*/*.bb \
+            ${LAYERDIR}/recipes-*/*/*.bbappend"
+BBFILE_COLLECTIONS += "yoctowizard"
+BBFILE_PATTERN_yoctowizard = "^${LAYERDIR}/"
+BBFILE_PRIORITY_yoctowizard = "10"
+LAYERSERIES_COMPAT_yoctowizard = "kirkstone"

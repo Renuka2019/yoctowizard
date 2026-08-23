@@ -1,0 +1,9 @@
+{
+  "name": "wget",
+  "version": "1.21.4",
+  "origin": "GNU (CentOS Stream wget)",
+  "role": "network",
+  "url": "https://ftp.gnu.org/gnu/wget/wget-1.21.4.tar.gz",
+  "tarball": "wget-1.21.4.tar.gz",
+  "local": false
+}

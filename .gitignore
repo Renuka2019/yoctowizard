@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+.idea/
+.vscode/
+output/
+*.wic
+*.rootfs*
+tmp/
+sstate-cache/
+downloads/
+# Tarballs live on Embedded-linux via Git LFS — do not duplicate here.
+examples/mcp-sources/**/SOURCES/*.tar.*
+examples/mcp-sources/**/SOURCES/*.tgz
+examples/mcp-sources/**/SOURCES/*.zip

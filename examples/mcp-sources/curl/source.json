@@ -1,0 +1,9 @@
+{
+  "name": "curl",
+  "version": "8.5.0",
+  "origin": "curl.se (CentOS Stream curl)",
+  "role": "network",
+  "url": "https://curl.se/download/curl-8.5.0.tar.xz",
+  "tarball": "curl-8.5.0.tar.xz",
+  "local": false
+}

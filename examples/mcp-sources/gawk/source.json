@@ -1,0 +1,9 @@
+{
+  "name": "gawk",
+  "version": "5.3.0",
+  "origin": "GNU (CentOS Stream gawk)",
+  "role": "shell-core",
+  "url": "https://ftp.gnu.org/gnu/gawk/gawk-5.3.0.tar.xz",
+  "tarball": "gawk-5.3.0.tar.xz",
+  "local": false
+}

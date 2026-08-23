@@ -1,0 +1,9 @@
+{
+  "name": "openssh",
+  "version": "9.6p1",
+  "origin": "OpenBSD (CentOS Stream openssh)",
+  "role": "network",
+  "url": "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-9.6p1.tar.gz",
+  "tarball": "openssh-9.6p1.tar.gz",
+  "local": false
+}

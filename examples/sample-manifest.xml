@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<project name="SV_MCP10" arch="x86_64" mcpver="mcp10">
+	<package name="openssh-server">
+		<version>9.9p1</version>
+		<release>7.el9.ibm.2</release>
+		<arch>x86_64</arch>
+	</package>
+	<package name="nginx">
+		<version>1.26.3</version>
+		<release>9.el9.1.ibm.1</release>
+		<arch>x86_64</arch>
+	</package>
+	<package name="python3">
+		<version>3.9.25</version>
+		<release>7.el9.ibm.1</release>
+		<arch>x86_64</arch>
+	</package>
+	<package name="kernel">
+		<version>5.14.0</version>
+		<release>687.20.1.el9.SV_MCP10.14</release>
+		<arch>x86_64</arch>
+	</package>
+	<package name="perl-FileHandle">
+		<version>2.03</version>
+		<release>481.1.el9.ibm.1</release>
+		<arch>noarch</arch>
+	</package>
+</project>

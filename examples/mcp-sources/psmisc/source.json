@@ -1,0 +1,9 @@
+{
+  "name": "psmisc",
+  "version": "23.6",
+  "origin": "SourceForge (CentOS Stream psmisc)",
+  "role": "admin",
+  "url": "https://sourceforge.net/projects/psmisc/files/psmisc/psmisc-23.6.tar.xz/download",
+  "tarball": "psmisc-23.6.tar.xz",
+  "local": false
+}

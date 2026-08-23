@@ -1,0 +1,9 @@
+{
+  "name": "e2fsprogs",
+  "version": "1.47.0",
+  "origin": "kernel.org (CentOS Stream e2fsprogs)",
+  "role": "admin",
+  "url": "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.0/e2fsprogs-1.47.0.tar.gz",
+  "tarball": "e2fsprogs-1.47.0.tar.gz",
+  "local": false
+}

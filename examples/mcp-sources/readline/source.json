@@ -1,0 +1,9 @@
+{
+  "name": "readline",
+  "version": "8.2",
+  "origin": "GNU (CentOS Stream readline)",
+  "role": "lib",
+  "url": "https://ftp.gnu.org/gnu/readline/readline-8.2.tar.gz",
+  "tarball": "readline-8.2.tar.gz",
+  "local": false
+}

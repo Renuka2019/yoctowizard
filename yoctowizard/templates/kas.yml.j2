@@ -1,0 +1,50 @@
+header:
+  version: 14
+
+machine: {{ machine }}
+distro: rocket
+target: {{ image_name }}
+
+repos:
+  poky:
+    path: {{ poky_path }}
+    layers:
+      meta:
+      meta-poky:
+      meta-yocto-bsp:
+
+  meta-openembedded:
+    url: https://git.openembedded.org/meta-openembedded
+    branch: kirkstone
+    commit: ce8539c941f6fcbecaca4d16640ac105c0595589
+    layers:
+      meta-oe:
+      meta-python:
+      meta-networking:
+      meta-webserver:
+      meta-filesystems:
+
+  meta-yoctowizard:
+    path: ./meta-yoctowizard
+
+local_conf_header:
+  kirkstone-fromgit: |
+    MACHINE = "{{ machine }}"
+    # x86_64 CPU family: RPM arch is x86_64 (see rocket.conf TUNE_PKGARCH).
+    DISTRO = "rocket"
+    DISTRO_FEATURES:append = " pam systemd"
+    VIRTUAL-RUNTIME_init_manager = "systemd"
+    DISTRO_FEATURES_BACKFILL_CONSIDERED += "sysvinit"
+    VIRTUAL-RUNTIME_initscripts = ""
+    PREFERRED_PROVIDER_virtual/kernel = "linux-vanilla-5.14"
+    BB_NUMBER_THREADS ?= "${@oe.utils.cpu_count()}"
+    PARALLEL_MAKE ?= "-j ${@oe.utils.cpu_count()}"
+    PACKAGE_CLASSES = "package_rpm"
+    # Keep downloads and sstate *outside* tmp so the next package/image
+    # is much faster (this is how Yocto beats a cold mock chroot on rebuilds).
+    DL_DIR ?= "${TOPDIR}/../downloads"
+    SSTATE_DIR ?= "${TOPDIR}/../sstate-cache"
+    INHERIT += "ccache"
+    IMAGE_FSTYPES:append = " tar.gz"
+    # Git packages use file:// in recipes-fromgit. Do not let BitBake
+    # rewrite those SRC_URI entries to the network.

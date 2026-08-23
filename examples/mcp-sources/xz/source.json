@@ -1,0 +1,9 @@
+{
+  "name": "xz",
+  "version": "5.4.6",
+  "origin": "tukaani (CentOS Stream xz)",
+  "role": "shell-core",
+  "url": "https://github.com/tukaani-project/xz/releases/download/v5.4.6/xz-5.4.6.tar.gz",
+  "tarball": "xz-5.4.6.tar.gz",
+  "local": false
+}

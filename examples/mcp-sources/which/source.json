@@ -1,0 +1,9 @@
+{
+  "name": "which",
+  "version": "2.21",
+  "origin": "GNU (CentOS Stream which)",
+  "role": "shell-core",
+  "url": "https://ftp.gnu.org/gnu/which/which-2.21.tar.gz",
+  "tarball": "which-2.21.tar.gz",
+  "local": false
+}

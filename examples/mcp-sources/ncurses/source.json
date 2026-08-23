@@ -1,0 +1,9 @@
+{
+  "name": "ncurses",
+  "version": "6.4",
+  "origin": "GNU (CentOS Stream ncurses)",
+  "role": "lib",
+  "url": "https://ftp.gnu.org/gnu/ncurses/ncurses-6.4.tar.gz",
+  "tarball": "ncurses-6.4.tar.gz",
+  "local": false
+}

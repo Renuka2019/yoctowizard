@@ -1,0 +1,9 @@
+{
+  "name": "shadow",
+  "version": "4.14.2",
+  "origin": "github shadow-maint (CentOS Stream shadow-utils)",
+  "role": "admin",
+  "url": "https://github.com/shadow-maint/shadow/releases/download/4.14.2/shadow-4.14.2.tar.xz",
+  "tarball": "shadow-4.14.2.tar.xz",
+  "local": false
+}

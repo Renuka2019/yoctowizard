@@ -1,0 +1,73 @@
+#!/bin/bash
+# Build from the generated Kirkstone project on the Linux VM.
+# Must be bash: Poky's oe-init-build-env uses BASH_SOURCE (dash/sh fails).
+# Usage:
+#   ./build-kirkstone.sh                  # full image
+#   ./build-kirkstone.sh --package hello-mcp   # one package (like mockbuild)
+set -e
+
+POKY="{{ poky_path }}"
+ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
+TARGET="{{ image_name }}"
+
+# BitBake requires a UTF-8 locale.
+export LANG="${LANG:-en_US.UTF-8}"
+export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+if ! locale >/dev/null 2>&1; then
+  export LANG=C.UTF-8
+  export LC_ALL=C.UTF-8
+fi
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --package|-p)
+      TARGET="$2"
+      shift 2
+      ;;
+    --image)
+      TARGET="{{ image_name }}"
+      shift
+      ;;
+    *)
+      TARGET="$1"
+      shift
+      ;;
+  esac
+done
+
+if [ ! -f "$POKY/oe-init-build-env" ]; then
+  echo "Poky not found at $POKY" >&2
+  exit 1
+fi
+
+if command -v kas >/dev/null 2>&1 && [ "$TARGET" = "{{ image_name }}" ]; then
+  echo "Building image with kas..."
+  exec kas build "$ROOT/kas.yml"
+fi
+
+echo "Building target: $TARGET"
+# Do not use set -u: Poky reads unset vars such as BBSERVER.
+# shellcheck disable=SC1091
+. "$POKY/oe-init-build-env" "$ROOT/build"
+
+bitbake-layers add-layer "$ROOT/meta-yoctowizard" || true
+
+grep -q 'PREFERRED_PROVIDER_virtual/kernel' conf/local.conf || cat >> conf/local.conf <<'EOF'
+PREFERRED_PROVIDER_virtual/kernel = "linux-vanilla-5.14"
+MACHINE = "{{ machine }}"
+PACKAGE_CLASSES = "package_rpm"
+EOF
+grep -q 'DISTRO = "rocket"' conf/local.conf || echo 'DISTRO = "rocket"' >> conf/local.conf
+grep -q 'SSTATE_DIR' conf/local.conf || cat >> conf/local.conf <<'EOF'
+DL_DIR ?= "${TOPDIR}/../downloads"
+SSTATE_DIR ?= "${TOPDIR}/../sstate-cache"
+INHERIT += "ccache"
+EOF
+
+bitbake "$TARGET"
+
+echo
+echo "RPMs (if this was a package build):"
+echo "  $ROOT/build/tmp/deploy/rpm/"
+echo "Images:"
+echo "  $ROOT/build/tmp/deploy/images/{{ machine }}/"

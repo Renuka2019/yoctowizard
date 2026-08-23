@@ -1,0 +1,70 @@
+# Generated Yocto project — sources from git spec+SOURCES
+
+- **Poky (builder only):** `{{ poky_path }}` (kirkstone)
+- **Distro:** **Rocket** (`DISTRO=rocket`) — our distribution, not Poky as the product
+- **CPU family:** **x86_64** (RPM arch; same label as IBM)
+- **Machine:** `{{ machine }}` (`genericx86-64` = generic x86_64 PC; `qemux86-64` = QEMU)
+- **Image:** `{{ image_name }}`
+- **Kernel:** vanilla **5.14**{{ ' (tarball from git: `' + kernel_tarball + '`)' if kernel_tarball else '' }}
+- **Package git:** `{{ source_git }}`
+
+The **spec on git is never changed** (same rule as mcp-mock). Yocto does not run `rpmbuild`. `create` only generates `.bb` recipes from the spec + `SOURCES/`.
+
+## Git packages in this build
+
+{% for p in fromgit %}
+- `{{ p.name }}` {{ p.version }}{{ ' **(in image)**' if p.in_image else '' }}{{ ' — SOURCES missing: ' + (p.missing | join(', ')) + ' (run `yoctowizard fetch-sources`)' if p.missing else '' }}
+{% endfor %}
+
+## Build on the Linux VM
+
+```bash
+chmod +x build-kirkstone.sh
+
+# one package (same job as: make REPO=mcp10 mockbuild)
+./build-kirkstone.sh --package hello-mcp
+
+# full image
+./build-kirkstone.sh
+```
+
+RPMs (IBM-style name): `build/tmp/deploy/rpm/` → `hello-mcp-1.0-r0.rocket.x86_64.rpm`  
+Image tarball: `build/tmp/deploy/images/{{ machine }}/x86_64_rocket.tar.gz`
+
+If BitBake fails on locale:
+
+```bash
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+# or: export LANG=C.UTF-8 LC_ALL=C.UTF-8
+```
+
+## What is on git vs what Poky still provides
+
+| On git (spec + SOURCES) | Poky (build engine) |
+|---|---|
+| hello-mcp, mcp-banner, busybox, bash, coreutils, openssh, … | bitbake, cross-gcc, glibc for the **sysroot** |
+| linux 5.14 tarball after `fetch-sources` | kernel *recipe class* (`inherit kernel`) |
+
+## Minimum image packages
+
+| In the image | Role |
+|---|---|
+| `packagegroup-core-boot` | Kernel, glibc, init, busybox — required to boot |
+| `openssh` | Login (also via `IMAGE_FEATURES`) |
+| `tzdata` | Timezones |
+| `hello-mcp`, `mcp-banner` | Our git packages |
+
+Do not add the other 30 git specs until their tarballs are in `SOURCES/`.
+
+## Why the next build can be faster than mock/Koji
+
+The **first** Yocto image is slower than one mock RPM (it builds the compiler once). After that, **sstate** and **downloads** live in `sstate-cache/` and `downloads/` next to the project. The next package or image reuse that work. Mock/Koji often spin a **new chroot per package**. That is the speed story — incremental, not the first night.
+
+```bash
+# Do not delete these if you want speed:
+#   from-git/downloads
+#   from-git/sstate-cache
+#   from-git/build/tmp   (optional; sstate is the important one)
+```
+
+Do not copy MCP CVS or RHEL Customer Portal sources. Public GNU/kernel.org/CentOS Stream-equivalent tarballs only.

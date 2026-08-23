@@ -1,0 +1,9 @@
+{
+  "name": "linux",
+  "version": "5.14",
+  "origin": "kernel.org (same series as RHEL 9 / CentOS Stream 9)",
+  "role": "boot",
+  "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/linux-5.14.tar.xz",
+  "tarball": "linux-5.14.tar.xz",
+  "local": false
+}

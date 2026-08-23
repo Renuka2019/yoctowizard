@@ -1,0 +1,9 @@
+{
+  "name": "findutils",
+  "version": "4.9.0",
+  "origin": "GNU (CentOS Stream findutils)",
+  "role": "shell-core",
+  "url": "https://ftp.gnu.org/gnu/findutils/findutils-4.9.0.tar.xz",
+  "tarball": "findutils-4.9.0.tar.xz",
+  "local": false
+}

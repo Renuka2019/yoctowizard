@@ -1,0 +1,9 @@
+{
+  "name": "util-linux",
+  "version": "2.39.3",
+  "origin": "kernel.org (CentOS Stream util-linux)",
+  "role": "admin",
+  "url": "https://www.kernel.org/pub/linux/utils/util-linux/v2.39/util-linux-2.39.3.tar.xz",
+  "tarball": "util-linux-2.39.3.tar.xz",
+  "local": false
+}

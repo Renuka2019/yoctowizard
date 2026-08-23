@@ -1,0 +1,9 @@
+{
+  "name": "tzdata",
+  "version": "2024b",
+  "origin": "IANA (CentOS Stream tzdata)",
+  "role": "admin",
+  "url": "https://data.iana.org/time-zones/releases/tzdata2024b.tar.gz",
+  "tarball": "tzdata2024b.tar.gz",
+  "local": false
+}

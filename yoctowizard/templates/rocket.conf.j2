@@ -1,0 +1,19 @@
+# Rocket — our distribution (not Poky as the product name).
+# Poky is still the build engine; this file is our distro policy and branding.
+require conf/distro/poky.conf
+
+DISTRO_NAME = "Rocket"
+DISTRO_VERSION = "1.0"
+DISTRO_CODENAME = "wizard"
+MAINTAINER = "YoctoWizard <yoctowizard@example.com>"
+
+PACKAGE_CLASSES = "package_rpm"
+TARGET_VENDOR = "-rocket"
+
+# CPU family is x86_64 (same RPM arch label as IBM/RHEL).
+# MACHINE genericx86-64 = generic 64-bit PC; qemux86-64 still works for QEMU.
+PKGR:append:class-target = ".rocket"
+TUNE_PKGARCH = "x86_64"
+
+# Override Poky: do not use linux-yocto. Our kernel recipe is linux-vanilla-5.14.
+PREFERRED_PROVIDER_virtual/kernel = "linux-vanilla-5.14"

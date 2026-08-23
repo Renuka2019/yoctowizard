@@ -1,0 +1,9 @@
+{
+  "name": "grep",
+  "version": "3.11",
+  "origin": "GNU (CentOS Stream grep)",
+  "role": "shell-core",
+  "url": "https://ftp.gnu.org/gnu/grep/grep-3.11.tar.xz",
+  "tarball": "grep-3.11.tar.xz",
+  "local": false
+}

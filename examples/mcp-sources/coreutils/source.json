@@ -1,0 +1,9 @@
+{
+  "name": "coreutils",
+  "version": "9.4",
+  "origin": "GNU (CentOS Stream coreutils)",
+  "role": "shell-core",
+  "url": "https://ftp.gnu.org/gnu/coreutils/coreutils-9.4.tar.xz",
+  "tarball": "coreutils-9.4.tar.xz",
+  "local": false
+}

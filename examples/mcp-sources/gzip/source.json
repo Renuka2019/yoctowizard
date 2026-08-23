@@ -1,0 +1,9 @@
+{
+  "name": "gzip",
+  "version": "1.13",
+  "origin": "GNU (CentOS Stream gzip)",
+  "role": "shell-core",
+  "url": "https://ftp.gnu.org/gnu/gzip/gzip-1.13.tar.xz",
+  "tarball": "gzip-1.13.tar.xz",
+  "local": false
+}

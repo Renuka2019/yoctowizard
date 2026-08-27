@@ -13,7 +13,8 @@ output/
 tmp/
 sstate-cache/
 downloads/
-# Tarballs live on Embedded-linux via Git LFS — do not duplicate here.
-examples/mcp-sources/**/SOURCES/*.tar.*
-examples/mcp-sources/**/SOURCES/*.tgz
-examples/mcp-sources/**/SOURCES/*.zip
+.yoctowizard-index-cache/
+# Extracted source archives are tracked with Git LFS (see .gitattributes).
+# Keep the downloaded source RPM container out; its extracted spec/SOURCES are
+# the auditable inputs used by Rocket recipes.
+examples/mcp-sources/**/SRPMS/*.src.rpm

@@ -23,11 +23,13 @@ class CatalogEntry:
     local: bool = False
     build: str = "autotools"
     extra_sources: tuple[str, ...] = field(default_factory=tuple)
+    # runtime = on rocket_linux; build = compile-time (often *-native in BitBake);
+    # factory = glibc/systemd/gcc — sources on git, OE still builds them.
+    need: str = "runtime"
 
 
-# Image packages that come from *our git recipes* (no Poky name clash).
-# Boot/libc/ssh still need Poky as the builder; their tarballs are also
-# on git so BitBake does not fetch them from the internet when mirrored.
+# Runtime recipes are git-<name> so Poky acl/bash/util-linux natives stay.
+# Boot/libc still need Poky as the builder; factory tarballs stay on git.
 BASIC_PACKAGES: tuple[CatalogEntry, ...] = (
     CatalogEntry(
         name="hello-mcp",
@@ -61,7 +63,7 @@ BASIC_PACKAGES: tuple[CatalogEntry, ...] = (
         name="linux",
         version="5.14",
         license="GPLv2",
-        summary="Linux kernel 5.14 (vanilla)",
+        summary="Linux kernel 5.14",
         url="https://cdn.kernel.org/pub/linux/kernel/v5.x/linux-5.14.tar.xz",
         tarball="linux-5.14.tar.xz",
         origin="kernel.org (same series as RHEL 9 / CentOS Stream 9)",
@@ -132,12 +134,12 @@ BASIC_PACKAGES: tuple[CatalogEntry, ...] = (
     ),
     CatalogEntry(
         name="acl",
-        version="2.3.1",
-        license="LGPLv2+",
-        summary="Access control lists",
-        url="https://download.savannah.nongnu.org/releases/acl/acl-2.3.1.tar.xz",
-        tarball="acl-2.3.1.tar.xz",
-        origin="savannah (CentOS Stream acl)",
+        version="2.4.0",
+        license="GPLv2+",
+        summary="Access control list utilities",
+        url="https://download-mirror.savannah.gnu.org/releases/acl/acl-2.4.0.tar.gz",
+        tarball="acl-2.4.0.tar.gz",
+        origin="savannah (Fedora/CentOS Stream acl spec + public tarball)",
         role="lib",
     ),
     CatalogEntry(
@@ -371,6 +373,232 @@ BASIC_PACKAGES: tuple[CatalogEntry, ...] = (
         origin="kernel.org (CentOS Stream e2fsprogs)",
         role="admin",
     ),
+    # --- runtime gaps vs packagegroup-rocket-linux ---
+    CatalogEntry(
+        name="bzip2",
+        version="1.0.8",
+        license="BSD",
+        summary="bzip2 compression",
+        url="https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+        tarball="bzip2-1.0.8.tar.gz",
+        origin="sourceware (CentOS Stream bzip2)",
+        role="shell-core",
+        need="runtime",
+    ),
+    CatalogEntry(
+        name="kmod",
+        version="31",
+        license="GPLv2+",
+        summary="modprobe, insmod, lsmod",
+        url="https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-31.tar.xz",
+        tarball="kmod-31.tar.xz",
+        origin="kernel.org (CentOS Stream kmod)",
+        role="admin",
+        need="runtime",
+    ),
+    CatalogEntry(
+        name="pam",
+        version="1.5.3",
+        license="BSD",
+        summary="Linux-PAM authentication",
+        url="https://github.com/linux-pam/linux-pam/releases/download/v1.5.3/Linux-PAM-1.5.3.tar.xz",
+        tarball="Linux-PAM-1.5.3.tar.xz",
+        origin="linux-pam (CentOS Stream pam)",
+        role="admin",
+        need="runtime",
+    ),
+    CatalogEntry(
+        name="ca-certificates",
+        version="20240203",
+        license="MPL-2.0",
+        summary="Mozilla CA trust store",
+        url="http://ftp.debian.org/debian/pool/main/c/ca-certificates/ca-certificates_20240203.tar.xz",
+        tarball="ca-certificates_20240203.tar.xz",
+        origin="Debian ca-certificates (Mozilla certdata)",
+        role="network",
+        need="runtime",
+    ),
+    # --- build-time deps (spec+SOURCES on git; BitBake often uses *-native) ---
+    CatalogEntry(
+        name="elfutils",
+        version="0.190",
+        license="GPLv3+",
+        summary="ELF tools and libelf (kernel + many packages)",
+        url="https://sourceware.org/elfutils/ftp/0.190/elfutils-0.190.tar.bz2",
+        tarball="elfutils-0.190.tar.bz2",
+        origin="sourceware (CentOS Stream elfutils)",
+        role="lib",
+        need="build",
+    ),
+    CatalogEntry(
+        name="libcap",
+        version="2.69",
+        license="BSD",
+        summary="POSIX capabilities library",
+        url="https://www.kernel.org/pub/linux/libs/security/linux-privs/libcap2/libcap-2.69.tar.xz",
+        tarball="libcap-2.69.tar.xz",
+        origin="kernel.org (CentOS Stream libcap)",
+        role="lib",
+        need="build",
+    ),
+    CatalogEntry(
+        name="pcre2",
+        version="10.42",
+        license="BSD",
+        summary="Perl-compatible regex (grep/wget)",
+        url="https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.42/pcre2-10.42.tar.bz2",
+        tarball="pcre2-10.42.tar.bz2",
+        origin="PCRE2 (CentOS Stream pcre2)",
+        role="lib",
+        need="build",
+    ),
+    CatalogEntry(
+        name="expat",
+        version="2.6.2",
+        license="MIT",
+        summary="XML parser library",
+        url="https://github.com/libexpat/libexpat/releases/download/R_2_6_2/expat-2.6.2.tar.xz",
+        tarball="expat-2.6.2.tar.xz",
+        origin="libexpat (CentOS Stream expat)",
+        role="lib",
+        need="build",
+    ),
+    CatalogEntry(
+        name="pkgconf",
+        version="2.1.1",
+        license="ISC",
+        summary="pkg-config implementation",
+        url="https://distfiles.ariadne.space/pkgconf/pkgconf-2.1.1.tar.xz",
+        tarball="pkgconf-2.1.1.tar.xz",
+        origin="pkgconf (CentOS Stream pkgconf)",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="m4",
+        version="1.4.19",
+        license="GPLv3+",
+        summary="Macro processor (autoconf)",
+        url="https://ftp.gnu.org/gnu/m4/m4-1.4.19.tar.xz",
+        tarball="m4-1.4.19.tar.xz",
+        origin="GNU m4",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="bison",
+        version="3.8.2",
+        license="GPLv3+",
+        summary="Parser generator",
+        url="https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz",
+        tarball="bison-3.8.2.tar.xz",
+        origin="GNU bison",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="flex",
+        version="2.6.4",
+        license="BSD",
+        summary="Lexer generator",
+        url="https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.gz",
+        tarball="flex-2.6.4.tar.gz",
+        origin="flex (Westes)",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="gettext",
+        version="0.22.5",
+        license="GPLv3+",
+        summary="Native language support",
+        url="https://ftp.gnu.org/gnu/gettext/gettext-0.22.5.tar.xz",
+        tarball="gettext-0.22.5.tar.xz",
+        origin="GNU gettext",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="autoconf",
+        version="2.71",
+        license="GPLv3+",
+        summary="Generate configure scripts",
+        url="https://ftp.gnu.org/gnu/autoconf/autoconf-2.71.tar.gz",
+        tarball="autoconf-2.71.tar.gz",
+        origin="GNU autoconf",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="automake",
+        version="1.16.5",
+        license="GPLv2+",
+        summary="Generate Makefile.in",
+        url="https://ftp.gnu.org/gnu/automake/automake-1.16.5.tar.gz",
+        tarball="automake-1.16.5.tar.gz",
+        origin="GNU automake",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="libtool",
+        version="2.4.7",
+        license="GPLv2+",
+        summary="Shared library build helper",
+        url="https://ftp.gnu.org/gnu/libtool/libtool-2.4.7.tar.xz",
+        tarball="libtool-2.4.7.tar.xz",
+        origin="GNU libtool",
+        role="build",
+        need="build",
+    ),
+    CatalogEntry(
+        name="bc",
+        version="1.07.1",
+        license="GPLv3+",
+        summary="Arbitrary-precision calculator (kernel build)",
+        url="https://ftp.gnu.org/gnu/bc/bc-1.07.1.tar.gz",
+        tarball="bc-1.07.1.tar.gz",
+        origin="GNU bc",
+        role="build",
+        need="build",
+    ),
+    # --- factory: sources on git; OE still compiles libc / init / cross-gcc ---
+    CatalogEntry(
+        name="glibc",
+        version="2.35",
+        license="LGPLv2+",
+        summary="GNU C library (image libc — OE builds this)",
+        url="https://ftp.gnu.org/gnu/glibc/glibc-2.35.tar.xz",
+        tarball="glibc-2.35.tar.xz",
+        origin="GNU glibc (same series as Kirkstone)",
+        role="factory",
+        need="factory",
+        build="factory",
+    ),
+    CatalogEntry(
+        name="systemd",
+        version="250",
+        license="LGPLv2+",
+        summary="systemd init (image init — OE builds this)",
+        url="https://github.com/systemd/systemd/archive/refs/tags/v250.tar.gz",
+        tarball="systemd-250.tar.gz",
+        origin="systemd (Kirkstone series)",
+        role="factory",
+        need="factory",
+        build="factory",
+    ),
+    CatalogEntry(
+        name="gcc",
+        version="11.5.0",
+        license="GPLv3+",
+        summary="GNU compiler (cross-gcc is the factory — not on the image)",
+        url="https://ftp.gnu.org/gnu/gcc/gcc-11.5.0/gcc-11.5.0.tar.xz",
+        tarball="gcc-11.5.0.tar.xz",
+        origin="GNU gcc (Kirkstone gcc-cross)",
+        role="factory",
+        need="factory",
+        build="factory",
+    ),
 )
 
 
@@ -378,5 +606,69 @@ def by_name() -> dict[str, CatalogEntry]:
     return {p.name: p for p in BASIC_PACKAGES}
 
 
+# Poky recipe dirs to mask when our layer has the same PN.
+OE_BBMASK_PATHS: dict[str, str] = {
+    "bash": "recipes-extended/bash/",
+    "coreutils": "recipes-core/coreutils/",
+    "zlib": "recipes-core/zlib/",
+    "openssl": "recipes-connectivity/openssl/",
+    "ncurses": "recipes-core/ncurses/",
+    "readline": "recipes-core/readline/",
+    "attr": "recipes-support/attr/",
+    "acl": "recipes-support/acl/",
+    "findutils": "recipes-extended/findutils/",
+    "grep": "recipes-extended/grep/",
+    "sed": "recipes-extended/sed/",
+    "gawk": "recipes-extended/gawk/",
+    "which": "recipes-extended/which/",
+    "tar": "recipes-extended/tar/",
+    "gzip": "recipes-extended/gzip/",
+    "xz": "recipes-extended/xz/",
+    "util-linux": "recipes-core/util-linux/",
+    "procps-ng": "recipes-extended/procps/",
+    "psmisc": "recipes-extended/psmisc/",
+    "less": "recipes-extended/less/",
+    "shadow": "recipes-extended/shadow/",
+    "sudo": "recipes-extended/sudo/",
+    "iproute2": "recipes-connectivity/iproute2/",
+    "iputils": "recipes-extended/iputils/",
+    "openssh": "recipes-connectivity/openssh/",
+    "curl": "recipes-support/curl/",
+    "wget": "recipes-extended/wget/",
+    "tzdata": "recipes-extended/tzdata/",
+    "e2fsprogs": "recipes-devtools/e2fsprogs/",
+    "kmod": "recipes-kernel/kmod/",
+    "bzip2": "recipes-extended/bzip2/",
+    "pam": "recipes-extended/pam/",
+    "ca-certificates": "recipes-support/ca-certificates/",
+}
+
+_PN_TO_MASK_KEY = {
+    "iproute": "iproute2",
+}
+
+
+def skip_bitbake_recipe(entry: CatalogEntry | None) -> bool:
+    """Factory/build/busybox stay on git as spec only; OE still compiles them."""
+    if entry is None:
+        return False
+    if entry.name == "busybox" or entry.build == "busybox":
+        return True
+    return entry.need in {"factory", "build"} or entry.build in {"kernel", "factory"}
+
+
+def package_in_image(entry: CatalogEntry) -> bool:
+    if entry.name == "busybox" or entry.build in {"kernel", "busybox"}:
+        return False
+    return entry.need == "runtime"
+
+
+def bbmask_for_recipes(recipe_names: list[str]) -> list[str]:
+    """No Poky BBMASK: git-* recipes do not replace OE PNs."""
+    del recipe_names
+    return []
+
+
 def image_recipe_names() -> list[str]:
-    return [p.name for p in BASIC_PACKAGES if p.in_image]
+    """Runtime packages installed on rocket_linux (not busybox, not kernel)."""
+    return [p.name for p in BASIC_PACKAGES if package_in_image(p)]

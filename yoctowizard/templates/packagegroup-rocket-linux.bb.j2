@@ -1,0 +1,21 @@
+SUMMARY = "Rocket Linux runtime set (RHEL-style, not busybox)"
+DESCRIPTION = "Runtime packages for the rocket_linux image. Build-time tools \
+(gcc, make, autoconf, *-native) are used to compile and are not installed here."
+LICENSE = "MIT"
+
+inherit packagegroup
+
+# RHEL-like userspace: systemd + GNU coreutils + wget/curl/ssh.
+# This replaces packagegroup-core-boot (busybox + sysv).
+# glibc is pulled in as the C library (runtime). Cross-gcc stays off the image.
+#
+# Runtime migration phase: {{ runtime_phase }}.
+# git-* entries below are validated Rocket target recipes. Unprefixed entries
+# are explicit bootstrap providers recorded in runtime-provenance.json.
+# Poky *-native tools remain build machinery and are never installed here.
+
+RDEPENDS:${PN} = "\
+{% for pkg in runtime_packages %}
+    {{ pkg }} \
+{% endfor %}
+"

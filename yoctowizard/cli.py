@@ -12,7 +12,9 @@ import click
 from yoctowizard.catalog import BASIC_PACKAGES
 from yoctowizard.generator import ARCH_TO_MACHINE, KIRKSTONE_POKY, generate_project
 from yoctowizard.git_packages import discover_packages, fetch_git, fetch_sources, materialize_tree
+from yoctowizard.srpm import fetch_srpms
 from yoctowizard.mapper import map_packages
+from yoctowizard.provenance import RUNTIME_PHASES
 from yoctowizard.xml_parser import parse_manifest
 
 DEFAULT_SOURCES = Path("examples/mcp-sources")
@@ -61,6 +63,28 @@ def fetch_sources_cmd(root: Path, names: tuple[str, ...]) -> None:
             failed += 1
     click.echo(f"Done. {len(results) - failed} ok, {failed} failed.")
     click.echo("Yocto will use these files (file://). It will not fetch those packages itself.")
+
+
+@main.command("fetch-srpm")
+@click.option(
+    "-d",
+    "--dir",
+    "root",
+    type=click.Path(path_type=Path),
+    default=DEFAULT_SOURCES,
+    help="Package tree to fill from official src.rpm.",
+)
+@click.option("--package", "names", multiple=True, help="Only these packages (default: all).")
+def fetch_srpm_cmd(root: Path, names: tuple[str, ...]) -> None:
+    """Download official CentOS Stream / EPEL / Fedora src.rpm and extract spec+SOURCES."""
+    results = fetch_srpms(root, list(names) if names else None)
+    failed = 0
+    for name, msg in results:
+        click.echo(f"  {name}: {msg}")
+        if msg.startswith("FAILED"):
+            failed += 1
+    click.echo(f"Done. {len(results) - failed} ok, {failed} failed.")
+    click.echo("Each package now has SRPMS/*.src.rpm plus the extracted spec and SOURCES/.")
 
 
 @main.command("fetch")
@@ -140,7 +164,11 @@ def inspect(path: Path | None, from_git: Path | None) -> None:
     default=Path("output/from-git"),
     help="Directory to write the generated Yocto project.",
 )
-@click.option("--image-name", default="custom-image", help="BitBake image recipe name.")
+@click.option(
+    "--image-name",
+    default="rocket-linux",
+    help="BitBake image recipe name (deploys as rocket_linux).",
+)
 @click.option(
     "--machine",
     default="genericx86-64",
@@ -149,6 +177,19 @@ def inspect(path: Path | None, from_git: Path | None) -> None:
 @click.option("--arch", default=None, help="x86_64 (genericx86-64), ppc64le, or s390x.")
 @click.option("--poky-path", default=KIRKSTONE_POKY, show_default=True)
 @click.option("--package", "only", multiple=True, help="Only generate these git packages.")
+@click.option(
+    "--runtime-phase",
+    type=click.Choice(RUNTIME_PHASES),
+    default="bootstrap",
+    show_default=True,
+    help="Cumulative Rocket-owned runtime migration phase.",
+)
+@click.option(
+    "--owned-package",
+    "owned_packages",
+    multiple=True,
+    help="Select one validated git package for the image; repeat as needed.",
+)
 def create(
     manifest_arg: Path | None,
     from_git: Path,
@@ -159,6 +200,8 @@ def create(
     arch: str | None,
     poky_path: str,
     only: tuple[str, ...],
+    runtime_phase: str,
+    owned_packages: tuple[str, ...],
 ) -> None:
     """Create a Yocto project from git packages (spec + SOURCES)."""
     manifest = manifest or manifest_arg
@@ -176,31 +219,46 @@ def create(
         wanted = set(only)
         pkgs = [p for p in pkgs if p.name in wanted or p.spec.name in wanted]
     mapped = map_packages(parse_manifest(manifest).packages) if manifest else None
-    dest = generate_project(
-        output,
-        image_name=image_name,
-        machine=machine,
-        poky_path=poky_path,
-        git_packages=pkgs,
-        map_result=mapped,
-        source_label=str(from_git),
-        source_git=str(from_git.resolve()),
-    )
+    try:
+        dest = generate_project(
+            output,
+            image_name=image_name,
+            machine=machine,
+            poky_path=poky_path,
+            git_packages=pkgs,
+            map_result=mapped,
+            source_label=str(from_git),
+            source_git=str(from_git.resolve()),
+            runtime_phase=runtime_phase,
+            owned_packages=owned_packages,
+        )
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
     click.echo(f"Git packages: {len(pkgs)}")
     click.echo(f"Wrote {dest}")
     click.echo("Spec files were not modified (same rule as mcp-mock). Recipes are generated from them.")
+    click.echo("Distro is Rocket Linux; image is rocket_linux (not packagegroup-core-boot).")
+    click.echo(f"Runtime migration phase: {runtime_phase}")
+    if owned_packages:
+        click.echo(f"Rocket-owned image packages: {', '.join(owned_packages)}")
+    click.echo("Kernel is linux-rocket 5.14 (PN cannot be linux). wget is in the image.")
     click.echo()
-    click.echo("Single package (like make REPO=mcp10 mockbuild for one pkg):")
-    click.echo(f"  {dest / 'build-kirkstone.sh'} --package hello-mcp")
-    click.echo("Full image:")
-    click.echo(f"  {dest / 'build-kirkstone.sh'}")
+    click.echo("On the Linux VM (kernel, then git deps, then image):")
+    click.echo(f"  bash {dest / 'build-kirkstone.sh'} --kernel")
+    click.echo(f"  bash {dest / 'build-kirkstone.sh'} --packages")
+    click.echo("  # --packages = bitbake rocket-fromgit (all git-* with SOURCES)")
+    click.echo(f"  bash {dest / 'build-kirkstone.sh'} --image")
+    click.echo(f"  bash {dest / 'build-kirkstone.sh'} --all")
+    click.echo("Single package (like make REPO=mcp10 mockbuild):")
+    click.echo(f"  bash {dest / 'build-kirkstone.sh'} --package hello-mcp")
+    click.echo(f"  bash {dest / 'build-kirkstone.sh'} --package git-acl")
     click.echo("RPMs: tmp/deploy/rpm/")
 
 
 @main.command()
 @click.argument("project", type=click.Path(exists=True, path_type=Path))
 @click.option("--package", default=None, help="BitBake this recipe only (default: the image).")
-@click.option("--image-name", default="custom-image")
+@click.option("--image-name", default="rocket-linux")
 def build(project: Path, package: str | None, image_name: str) -> None:
     """Run the build on Linux. On Windows, prints the VM command."""
     script = project / "build-kirkstone.sh"

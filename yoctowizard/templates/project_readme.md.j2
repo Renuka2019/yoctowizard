@@ -1,12 +1,13 @@
 # Generated Yocto project — sources from git spec+SOURCES
 
 - **Poky (builder only):** `{{ poky_path }}` (kirkstone)
-- **Distro:** **Rocket** (`DISTRO=rocket`) — our distribution, not Poky as the product
+- **Distro:** **Rocket Linux** (`DISTRO=rocket`)
 - **CPU family:** **x86_64** (RPM arch; same label as IBM)
 - **Machine:** `{{ machine }}` (`genericx86-64` = generic x86_64 PC; `qemux86-64` = QEMU)
-- **Image:** `{{ image_name }}`
-- **Kernel:** vanilla **5.14**{{ ' (tarball from git: `' + kernel_tarball + '`)' if kernel_tarball else '' }}
+- **Image:** `{{ image_name }}` (deployed as **rocket_linux**)
+- **Kernel:** **linux-rocket** 5.14{{ ' (tarball from git: `' + kernel_tarball + '`)' if kernel_tarball else '' }}
 - **Package git:** `{{ source_git }}`
+- **Runtime migration phase:** `{{ runtime_phase }}`
 
 The **spec on git is never changed** (same rule as mcp-mock). Yocto does not run `rpmbuild`. `create` only generates `.bb` recipes from the spec + `SOURCES/`.
 
@@ -18,18 +19,27 @@ The **spec on git is never changed** (same rule as mcp-mock). Yocto does not run
 
 ## Build on the Linux VM
 
+Kernel first, then git packages, then the image (sstate reuses each step):
+
 ```bash
 chmod +x build-kirkstone.sh
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+
+./build-kirkstone.sh --kernel
+./build-kirkstone.sh --packages
+./build-kirkstone.sh --image
+# or one shot: ./build-kirkstone.sh --all
 
 # one package (same job as: make REPO=mcp10 mockbuild)
 ./build-kirkstone.sh --package hello-mcp
-
-# full image
-./build-kirkstone.sh
+./build-kirkstone.sh --package git-acl
 ```
 
-RPMs (IBM-style name): `build/tmp/deploy/rpm/` → `hello-mcp-1.0-r0.rocket.x86_64.rpm`  
-Image tarball: `build/tmp/deploy/images/{{ machine }}/x86_64_rocket.tar.gz`
+The script forces `DISTRO=rocket` and `PREFERRED_PROVIDER_virtual/kernel = linux-rocket` at the end of `build/conf/local.conf`. The header must show `DISTRO = "rocket"`, not poky.
+
+RPMs: `build/tmp/deploy/rpm/` → `hello-mcp-1.0-rocket.1.x86_64.rpm`
+(Release is `rocket.${PR}` with `PR=1` — not `r0` and not `.rocket.rocket`.)
+Image tarball: `build/tmp/deploy/images/{{ machine }}/rocket_linux.tar.gz`
 
 If BitBake fails on locale:
 
@@ -38,33 +48,31 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 # or: export LANG=C.UTF-8 LC_ALL=C.UTF-8
 ```
 
-## What is on git vs what Poky still provides
+## Runtime provenance
 
-| On git (spec + SOURCES) | Poky (build engine) |
-|---|---|
-| hello-mcp, mcp-banner, busybox, bash, coreutils, openssh, … | bitbake, cross-gcc, glibc for the **sysroot** |
-| linux 5.14 tarball after `fetch-sources` | kernel *recipe class* (`inherit kernel`) |
+`runtime-provenance.json` is the source of truth. `git-*` entries in the
+packagegroup are Rocket-owned target recipes. Unprefixed entries are temporary
+bootstrap providers. Poky `*-native`, cross-GCC and BitBake classes are build
+machinery and are never installed in the image.
 
-## Minimum image packages
+## rocket_linux image (RHEL-style)
 
 | In the image | Role |
 |---|---|
-| `packagegroup-core-boot` | Kernel, glibc, init, busybox — required to boot |
-| `openssh` | Login (also via `IMAGE_FEATURES`) |
-| `tzdata` | Timezones |
+| `packagegroup-rocket-linux` | Runtime set: systemd, GNU coreutils, wget, curl, ssh, sudo, … |
 | `hello-mcp`, `mcp-banner` | Our git packages |
+| **Not** in the image | gcc, make, autoconf, `*-native` (build-time only) |
+| **Not** used | `packagegroup-core-boot` (that is busybox) |
 
-Do not add the other 30 git specs until their tarballs are in `SOURCES/`.
+Recipe PNs are `git-<name>` (`git-acl`, `git-attr`) so Poky native tools stay.
+Build them with `--package git-acl`. A git recipe enters the image only when it
+was selected by `--owned-package` or a validated `--runtime-phase`.
 
-## Why the next build can be faster than mock/Koji
+Do not run `--packages` / `--all` until those recipes compile.
 
-The **first** Yocto image is slower than one mock RPM (it builds the compiler once). After that, **sstate** and **downloads** live in `sstate-cache/` and `downloads/` next to the project. The next package or image reuse that work. Mock/Koji often spin a **new chroot per package**. That is the speed story — incremental, not the first night.
+After sources and layers are populated, `./build-kirkstone.sh --image --offline`
+uses `BB_NO_NETWORK` and verifies the resulting rootfs manifest against the
+runtime provenance policy.
 
-```bash
-# Do not delete these if you want speed:
-#   from-git/downloads
-#   from-git/sstate-cache
-#   from-git/build/tmp   (optional; sstate is the important one)
-```
-
-Do not copy MCP CVS or RHEL Customer Portal sources. Public GNU/kernel.org/CentOS Stream-equivalent tarballs only.
+`./build-kirkstone.sh --test --offline` builds the image, boots it with QEMU
+through `testimage`, and runs the ping and SSH runtime suites.

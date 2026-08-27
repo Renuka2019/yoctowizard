@@ -1,4 +1,5 @@
-SUMMARY = "Vanilla Linux kernel 5.14.0"
+# PN is linux-rocket, not linux: BitBake puts "linux" in OVERRIDES (pn-overrides QA).
+SUMMARY = "Linux kernel 5.14.0"
 DESCRIPTION = "kernel.org 5.14 with in-tree x86_64_defconfig. Source from git SOURCES when present."
 SECTION = "kernel"
 LICENSE = "GPL-2.0-only"
@@ -6,21 +7,21 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=6bc538ed5bd9a7fc9398086aedcd7e46"
 
 inherit kernel
 
-DEPENDS += "bc-native bison-native flex-native"
+DEPENDS += "bc-native bison-native flex-native elfutils-native openssl-native"
 
 LINUX_VERSION = "5.14.0"
 PV = "${LINUX_VERSION}"
-LINUX_VERSION_EXTENSION = "-vanilla"
+PR = "1"
 
 {% if kernel_tarball %}
 # Tarball copied from git mcp-sources/linux/SOURCES — BitBake does not download it.
 SRC_URI = "file://{{ kernel_tarball }}"
-S = "${WORKDIR}/linux-5.14"
+S = "${WORKDIR}/{{ kernel_unpack_dir }}"
 {% else %}
-SRC_URI = "https://cdn.kernel.org/pub/linux/kernel/v5.x/linux-${PV}.tar.xz"
-# First fetch: if checksum fails, BitBake prints the correct sha256 — paste it here.
+# kernel.org uses linux-5.14.tar.xz (not linux-5.14.0.tar.xz). Prefer a git tarball.
+SRC_URI = "https://cdn.kernel.org/pub/linux/kernel/v5.x/linux-5.14.tar.xz"
 SRC_URI[sha256sum] = "7e3d2694d59b4f861c6d96a98d7cd6a8acaa52eac6b347146436c06b3518e2b6"
-S = "${WORKDIR}/linux-${PV}"
+S = "${WORKDIR}/linux-5.14"
 {% endif %}
 
 COMPATIBLE_MACHINE = "qemux86-64|genericx86-64"

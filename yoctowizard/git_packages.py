@@ -73,7 +73,9 @@ def discover_packages(root: Path) -> list[GitPackage]:
                 spec=spec,
                 source_dir=source_dir,
                 source_files=source_files,
-                catalog=catalog.get(spec.recipe_name) or catalog.get(spec.name),
+                catalog=catalog.get(spec.recipe_name)
+                or catalog.get(spec.name)
+                or catalog.get(child.name),
             )
         )
     return found
@@ -100,6 +102,7 @@ def materialize_tree(root: Path) -> Path:
             "url": entry.url,
             "tarball": entry.tarball,
             "local": entry.local,
+            "need": entry.need,
         }
         (pkg / "source.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     _write_local_hello(root / "hello-mcp")
@@ -235,6 +238,8 @@ def _build_section(entry: CatalogEntry) -> str:
         return "./config --prefix=/usr\nmake"
     if entry.build == "kernel":
         return "make x86_64_defconfig\nmake"
+    if entry.build == "factory":
+        return "# Factory package: spec+SOURCES on git. OE (glibc/systemd/gcc-cross) still builds it."
     if entry.build == "tzdata":
         return "# timezone data; unpacked in %%prep"
     return "%configure\nmake"
@@ -249,6 +254,8 @@ def _install_section(entry: CatalogEntry) -> str:
         return "make install CONFIG_PREFIX=%{buildroot}"
     if entry.build == "kernel":
         return "# kernel image installed by Yocto kernel class"
+    if entry.build == "factory":
+        return "# not installed from this spec; OE recipe provides the image/toolchain copy"
     if entry.build == "tzdata":
         return "install -d %{buildroot}/usr/share/zoneinfo\ncp -a * %{buildroot}/usr/share/zoneinfo/ || true"
     return "make install DESTDIR=%{buildroot}"
@@ -343,6 +350,10 @@ hello-mcp/
 
 `hello-mcp` and `mcp-banner` are fully in git (you wrote them).
 
+**Runtime** packages (wget, bash, coreutils, …) belong on rocket_linux after they build.
+**Build** packages (bison, gettext, elfutils, …) are compiled to *make* those packages; they are not installed on the image.
+**Factory** (glibc, systemd, gcc) still has spec+SOURCES here so GitHub holds the sources; OE builds them.
+
 Everything else is a **public** tarball (GNU, kernel.org, busybox, OpenSSH, …)
 the same projects CentOS Stream / EPEL rebuild. Run:
 
@@ -351,4 +362,5 @@ yoctowizard fetch-sources
 ```
 
 That fills `SOURCES/` so Yocto never has to download those packages itself.
+Then `bitbake rocket-fromgit` builds every spec recipe that has sources.
 """

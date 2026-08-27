@@ -17,9 +17,13 @@ _TAG = re.compile(
 )
 _MACRO_DEF = re.compile(r"^%(?:global|define)\s+(\S+)\s+(.+)$")
 _SECTION = re.compile(
-    r"^%(description|prep|build|install|files|changelog|check|package)\b",
+    r"^%(description|prep|build|install|files|changelog|check|package|"
+    r"pre|post|preun|postun|pretrans|posttrans|verifyscript|"
+    r"triggerin|triggerun|triggerpostun)\b(.*)$",
     re.IGNORECASE,
 )
+_NFLAG = re.compile(r"-n\s+(\S+)")
+_SECTION_FLAG = re.compile(r"-[nfp]\s+\S+")
 _MACRO_REF = re.compile(r"%\{([?!\w._]+)\}")
 _RPM_PATHS = {
     "_bindir": "${bindir}",
@@ -31,6 +35,10 @@ _RPM_PATHS = {
     "_mandir": "${mandir}",
     "_includedir": "${includedir}",
     "_prefix": "${prefix}",
+    "_docdir": "${docdir}",
+    "_pkgdocdir": "${docdir}/${PN}",
+    "_tmpfilesdir": "${nonarch_libdir}/tmpfiles.d",
+    "_unitdir": "${systemd_system_unitdir}",
     "buildroot": "${D}",
     "_buildroot": "${D}",
 }
@@ -56,6 +64,8 @@ class Spec:
     install: str = ""
     files: str = ""
     macros: dict[str, str] = field(default_factory=dict)
+    subpackages: list["SpecSubpackage"] = field(default_factory=list)
+    main_files: list[str] = field(default_factory=list)
 
     @property
     def is_noarch(self) -> bool:
@@ -66,12 +76,39 @@ class Spec:
         return _recipe_name(self.name)
 
 
+@dataclass
+class SpecSubpackage:
+    """One RPM from %package / %files (same split mcp-mock uses)."""
+
+    name: str
+    summary: str = ""
+    license: str = ""
+    requires: list[str] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)
+    description: str = ""
+
+
 def parse_spec(path: Path) -> Spec:
     text = path.read_text(encoding="utf-8", errors="ignore")
     macros: dict[str, str] = {}
     tags: dict[str, list[str]] = {}
     sections: dict[str, list[str]] = {}
     current: str | None = None
+    current_pkg: str | None = None
+    subpkgs: dict[str, SpecSubpackage] = {}
+    main_files: list[str] = []
+    pending_name = ""
+
+    def main_name() -> str:
+        if pending_name:
+            return pending_name
+        vals = tags.get("name") or ["pkg"]
+        return vals[0]
+
+    def pkg(name: str) -> SpecSubpackage:
+        if name not in subpkgs:
+            subpkgs[name] = SpecSubpackage(name=name)
+        return subpkgs[name]
 
     for raw in text.splitlines():
         line = raw.rstrip()
@@ -83,16 +120,48 @@ def parse_spec(path: Path) -> Spec:
                 continue
             if stripped.startswith("#") or not stripped:
                 continue
-            tag = _TAG.match(stripped)
-            if tag:
-                key = tag.group(1).lower()
-                tags.setdefault(key, []).append(tag.group(2).strip())
+            preamble = _TAG.match(stripped)
+            if preamble:
+                key = preamble.group(1).lower()
+                tags.setdefault(key, []).append(preamble.group(2).strip())
+                if key == "name":
+                    pending_name = preamble.group(2).strip()
                 continue
         sec = _SECTION.match(stripped)
         if sec:
-            name = sec.group(1).lower()
-            current = name
+            kind = sec.group(1).lower()
+            args = (sec.group(2) or "").strip()
+            current = kind
             sections.setdefault(current, [])
+            if kind == "package":
+                current_pkg = _section_package_name(main_name(), args) or main_name()
+                pkg(current_pkg)
+            elif kind in {"description", "files"}:
+                current_pkg = _section_package_name(main_name(), args)
+                if current_pkg:
+                    pkg(current_pkg)
+            continue
+        if current == "files":
+            if current_pkg:
+                pkg(current_pkg).files.append(line)
+            else:
+                main_files.append(line)
+            continue
+        if current == "package" and current_pkg:
+            pkg_tag = _TAG.match(stripped)
+            if pkg_tag:
+                key = pkg_tag.group(1).lower()
+                val = pkg_tag.group(2).strip()
+                sp = pkg(current_pkg)
+                if key == "summary":
+                    sp.summary = val
+                elif key == "license":
+                    sp.license = val
+                elif key == "requires":
+                    sp.requires.append(val)
+                continue
+        if current == "description" and current_pkg:
+            pkg(current_pkg).description += line + "\n"
             continue
         if current:
             sections[current].append(line)
@@ -120,6 +189,19 @@ def parse_spec(path: Path) -> Spec:
     macros.setdefault("version", version)
     macros.setdefault("release", tag("release", "1"))
 
+    expanded_subs: list[SpecSubpackage] = []
+    for sp in subpkgs.values():
+        expanded_subs.append(
+            SpecSubpackage(
+                name=_expand(sp.name, macros),
+                summary=_expand(sp.summary, macros),
+                license=_expand(sp.license, macros),
+                requires=[_expand(v, macros) for v in sp.requires],
+                files=[_expand(v, macros) for v in sp.files],
+                description=sp.description.strip(),
+            )
+        )
+
     spec = Spec(
         path=path,
         name=_expand(name, macros),
@@ -129,7 +211,7 @@ def parse_spec(path: Path) -> Spec:
         license=_expand(tag("license", "MIT"), macros),
         url=_expand(tag("url") or tag("Url"), macros) or None,
         sources=[_source_filename(_expand(s, macros)) for s in tag_all("source")],
-        patches=[_source_filename(_expand(s, macros)) for s in tag_all("patch")],
+        patches=[_source_filename(_expand(s, macros)) for p in tag_all("patch") for s in [p]],
         build_arch=_expand(tag("buildarch"), macros) or None,
         build_requires=[_expand(v, macros) for v in tags.get("buildrequires", [])],
         requires=[_expand(v, macros) for v in tags.get("requires", [])],
@@ -139,10 +221,27 @@ def parse_spec(path: Path) -> Spec:
         install="\n".join(sections.get("install", [])).strip(),
         files="\n".join(sections.get("files", [])).strip(),
         macros=macros,
+        subpackages=expanded_subs,
+        main_files=[_expand(v, macros) for v in main_files],
     )
     spec.sources = [s for s in spec.sources if s]
     spec.patches = [p for p in spec.patches if p]
     return spec
+
+
+def _section_package_name(main: str, args: str) -> str | None:
+    """RPM subpackage name for %package / %files / %description, or None for main."""
+    args = (args or "").strip()
+    nflag = _NFLAG.search(args)
+    if nflag:
+        return nflag.group(1)
+    leftover = _SECTION_FLAG.sub("", args).strip()
+    if not leftover:
+        return None
+    token = leftover.split()[0]
+    if token.startswith("-"):
+        return None
+    return f"{main}-{token}"
 
 
 def yocto_license(rpm_license: str) -> str:

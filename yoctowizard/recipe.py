@@ -9,7 +9,8 @@ from pathlib import Path
 
 from yoctowizard.catalog import package_in_image
 from yoctowizard.git_packages import GitPackage
-from yoctowizard.spec_parser import yocto_license
+from yoctowizard.rpm_map import is_factory_runtime, source_package
+from yoctowizard.spec_parser import recipe_pv, yocto_license
 
 _TARBALL = re.compile(r"\.(tar\.(gz|bz2|xz)|tgz|zip)$", re.IGNORECASE)
 # Signature/key files from Fedora specs — not required to generate a recipe.
@@ -19,8 +20,6 @@ _OPTIONAL_SOURCE = re.compile(r"\.(sig|asc|gpg)$", re.IGNORECASE)
 # available for side-compilation experiments, but it does not make a package
 # eligible for the Rocket runtime.
 VALIDATED_RUNTIME_ADAPTERS = {
-    "hello-mcp": "local-make-v1",
-    "mcp-banner": "local-install-v1",
     "attr": "attr-autotools-v1",
     "acl": "acl-autotools-v1",
 }
@@ -45,10 +44,11 @@ def recipe_from_package(pkg: GitPackage) -> GeneratedRecipe:
     raw_name = spec.recipe_name
     local = bool(pkg.catalog and pkg.catalog.local)
     name = raw_name if local else f"git-{raw_name}"
+    version = recipe_pv(spec.version)
     if pkg.catalog and pkg.catalog.build == "kernel":
         return GeneratedRecipe(
             name="linux",
-            version=spec.version,
+            version=version,
             recipe_filename="",
             content="",
             source_name=raw_name,
@@ -57,7 +57,6 @@ def recipe_from_package(pkg: GitPackage) -> GeneratedRecipe:
             missing_sources=[],
         )
 
-    version = spec.version
     files: dict[str, Path] = {}
     missing: list[str] = []
 
@@ -93,6 +92,10 @@ def recipe_from_package(pkg: GitPackage) -> GeneratedRecipe:
             skip=True,
             missing_sources=missing,
         )
+    # Extra SourceN tarballs from unevaluated %if (e.g. db-*.tar.gz) must not
+    # block a recipe when the real upstream archive is already on git.
+    if any(_TARBALL.search(n) for n in src_names):
+        missing = [m for m in missing if not _TARBALL.search(m)]
 
     src_uri_lines = [f"    file://{n} \\" for n in src_names]
     src_uri = "\n".join(src_uri_lines)
@@ -214,8 +217,8 @@ _EXTRA_PROVIDES = {
 
 
 def _in_image(pkg: GitPackage, name: str) -> bool:
-    if name.startswith("git-"):
-        return False
+    if name in {"git-attr", "git-acl"}:
+        return True
     if pkg.catalog:
         return package_in_image(pkg.catalog)
     return False
@@ -266,7 +269,7 @@ def _rpm_packaging(spec, _recipe_pn: str, _local: bool) -> tuple[str, str]:
     """Map spec %package/%files to BitBake PACKAGES/FILES.
 
     Recipe PN is git-acl so Poky acl/libacl stay. Extra packages are
-    ${PN}-libacl. hello-mcp has no %package — left unchanged.
+    namespaced under ${PN} (libacl -> ${PN}-libacl).
     """
     main_lic = yocto_license(spec.license)
     if not spec.subpackages:
@@ -311,11 +314,11 @@ def _rpm_packaging(spec, _recipe_pn: str, _local: bool) -> tuple[str, str]:
         sp_lic = yocto_license(sp.license) if sp.license else main_lic
         licenses.append(sp_lic)
         lines.append(f'LICENSE:{bb} = "{sp_lic}"')
-        rdeps = _rdepends(sp.requires, spec_to_bb)
+        rdeps = _rdepends(sp.requires, spec_to_bb, spec.name)
         if rdeps:
             lines.append(f'RDEPENDS:{bb} += "{" ".join(rdeps)}"')
 
-    main_rdeps = _rdepends(spec.requires, spec_to_bb)
+    main_rdeps = _rdepends(spec.requires, spec_to_bb, spec.name)
     if main_rdeps:
         lines.append(f'RDEPENDS:${{PN}} += "{" ".join(main_rdeps)}"')
 
@@ -385,11 +388,11 @@ def _oe_file_list(lines: list[str]) -> list[str]:
     return out
 
 
-def _rdepends(requires: list[str], spec_to_bb: dict[str, str]) -> list[str]:
-    """Runtime deps that this recipe actually packages.
+def _rdepends(requires: list[str], spec_to_bb: dict[str, str], spec_name: str = "") -> list[str]:
+    """Runtime deps: same-spec subpackages plus GitHub git-* providers.
 
-    Spec Requires like libattr-devel are Fedora RPM names. They are not
-    BitBake providers, so they must not be copied into RDEPENDS.
+    Spec Requires like libattr-devel are Fedora RPM names. They map to
+    git-attr, not to a Fedora NEVRA.
     """
     out: list[str] = []
     for raw in requires:
@@ -404,7 +407,10 @@ def _rdepends(requires: list[str], spec_to_bb: dict[str, str]) -> list[str]:
                 continue
             mapped = spec_to_bb.get(name)
             if not mapped:
-                continue
+                src = source_package(name)
+                if not src or src == spec_name or is_factory_runtime(src):
+                    continue
+                mapped = f"git-{src}"
             if mapped not in out:
                 out.append(mapped)
     return out
@@ -644,7 +650,7 @@ def _tasks(build_kind: str, pkg: GitPackage, has_tarball: bool) -> tuple[str, st
 """,
         )
     if build_kind == "install":
-        script = next((p.name for p in pkg.source_files if p.suffix == ".sh"), "mcp-banner.sh")
+        script = next((p.name for p in pkg.source_files if p.suffix == ".sh"), "install.sh")
         dest_name = pkg.spec.recipe_name
         return (
             "do_compile() {\n    :\n}\n\n",

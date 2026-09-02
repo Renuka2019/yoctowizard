@@ -5,7 +5,7 @@
 - **CPU family:** **x86_64** (RPM arch; same label as IBM)
 - **Machine:** `{{ machine }}` (`genericx86-64` = generic x86_64 PC; `qemux86-64` = QEMU)
 - **Image:** `{{ image_name }}` (deployed as **rocket_linux**)
-- **Kernel:** **linux-rocket** 5.14{{ ' (tarball from git: `' + kernel_tarball + '`)' if kernel_tarball else '' }}
+- **Kernel:** **linux-rocket** 5.14{{ ' (tarball from git: `' + kernel_tarball + '`)' if kernel_tarball else '' }} (deployed as **vmlinuz** + bzImage; BIOS/MBR disk)
 - **Package git:** `{{ source_git }}`
 - **Runtime migration phase:** `{{ runtime_phase }}`
 
@@ -31,15 +31,23 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 # or one shot: ./build-kirkstone.sh --all
 
 # one package (same job as: make REPO=mcp10 mockbuild)
-./build-kirkstone.sh --package hello-mcp
 ./build-kirkstone.sh --package git-acl
 ```
 
 The script forces `DISTRO=rocket` and `PREFERRED_PROVIDER_virtual/kernel = linux-rocket` at the end of `build/conf/local.conf`. The header must show `DISTRO = "rocket"`, not poky.
 
-RPMs: `build/tmp/deploy/rpm/` → `hello-mcp-1.0-rocket.1.x86_64.rpm`
+RPMs: `build/tmp/deploy/rpm/` → `git-acl-2.4.0-rocket.1.x86_64.rpm`
 (Release is `rocket.${PR}` with `PR=1` — not `r0` and not `.rocket.rocket`.)
 Image tarball: `build/tmp/deploy/images/{{ machine }}/rocket_linux.tar.gz`
+
+The `.wic` is **BIOS/MBR** (`rocket-bios.wks`, syslinux). Boot with SeaBIOS
+(QEMU default). Do **not** pass `-bios OVMF`.
+
+```bash
+qemu-system-x86_64 -m 2048 -nographic -serial mon:stdio \
+  -drive file=build/tmp/deploy/images/{{ machine }}/rocket_linux.wic,format=raw,if=ide \
+  -nic user,model=e1000
+```
 
 If BitBake fails on locale:
 
@@ -55,18 +63,36 @@ packagegroup are Rocket-owned target recipes. Unprefixed entries are temporary
 bootstrap providers. Poky `*-native`, cross-GCC and BitBake classes are build
 machinery and are never installed in the image.
 
+## GitHub-owned packages (meta-rocket-github)
+
+The demo image is `packagegroup-rocket-linux` (RHEL-style GNU + systemd +
+network + rpm/dnf). `git-attr` and `git-acl` in that group are CentOS
+spec+SOURCES. `packagegroup-rocket-github` is an experiment (`bitbake`
+that packagegroup); it is **not** `IMAGE_INSTALL` for the demo.
+
+```bash
+python -m yoctowizard own --package acl --no-fetch --from-git examples/mcp-sources
+python -m yoctowizard create --from-git examples/mcp-sources -o output/rocket_linux --arch x86_64
+```
+
+`own` walks Requires + BuildRequires, fetches missing src.rpm trees onto git,
+and writes `github-closure.json`. Factory (glibc, systemd, gcc-cross) stays OE
+BitBake recipes; their spec+SOURCES can still live on git. Host tools stay
+`*-native`.
+
 ## rocket_linux image (RHEL-style)
 
 | In the image | Role |
 |---|---|
-| `packagegroup-rocket-linux` | Runtime set: systemd, GNU coreutils, wget, curl, ssh, sudo, … |
-| `hello-mcp`, `mcp-banner` | Our git packages |
+| `packagegroup-rocket-linux` | RHEL-style GNU userland + systemd + network |
+| `rpm`, `dnf` | Package managers (OE recipes; image is RPM) |
+| `git-attr`, `git-acl` | CentOS spec+SOURCES on git (validated adapters) |
 | **Not** in the image | gcc, make, autoconf, `*-native` (build-time only) |
 | **Not** used | `packagegroup-core-boot` (that is busybox) |
 
 Recipe PNs are `git-<name>` (`git-acl`, `git-attr`) so Poky native tools stay.
-Build them with `--package git-acl`. A git recipe enters the image only when it
-was selected by `--owned-package` or a validated `--runtime-phase`.
+`create` puts validated git recipes into `packagegroup-rocket-linux`. Build
+with `--package git-acl`.
 
 Do not run `--packages` / `--all` until those recipes compile.
 

@@ -14,6 +14,8 @@ from yoctowizard.generator import ARCH_TO_MACHINE, KIRKSTONE_POKY, generate_proj
 from yoctowizard.git_packages import discover_packages, fetch_git, fetch_sources, materialize_tree
 from yoctowizard.srpm import fetch_srpms
 from yoctowizard.mapper import map_packages
+from yoctowizard.own import own_packages
+from yoctowizard.closure import rhel_image_seeds
 from yoctowizard.provenance import RUNTIME_PHASES
 from yoctowizard.xml_parser import parse_manifest
 
@@ -38,7 +40,6 @@ def init_sources(output: Path) -> None:
     dest = materialize_tree(output)
     n = len(BASIC_PACKAGES)
     click.echo(f"Wrote {n} packages under {dest}")
-    click.echo("Local (already complete): hello-mcp, mcp-banner")
     click.echo("Next: yoctowizard fetch-sources  # public tarballs into SOURCES/")
     click.echo("Then push that folder to git. Do not copy MCP CVS or RHEL portal RPMs.")
 
@@ -85,6 +86,49 @@ def fetch_srpm_cmd(root: Path, names: tuple[str, ...]) -> None:
             failed += 1
     click.echo(f"Done. {len(results) - failed} ok, {failed} failed.")
     click.echo("Each package now has SRPMS/*.src.rpm plus the extracted spec and SOURCES/.")
+
+
+@main.command("own")
+@click.option(
+    "-d",
+    "--dir",
+    "--from-git",
+    "root",
+    type=click.Path(path_type=Path),
+    default=DEFAULT_SOURCES,
+    help="Package git tree (spec + SOURCES).",
+)
+@click.option("--package", "names", multiple=True, help="Seed package (repeatable).")
+@click.option(
+    "--rhel-image",
+    is_flag=True,
+    help="Seed the RHEL-like set: GNU userland + networking + rpm/dnf.",
+)
+@click.option("--fetch/--no-fetch", default=True, show_default=True, help="Fetch missing src.rpm from CentOS/EPEL/Fedora.")
+def own_cmd(root: Path, names: tuple[str, ...], rhel_image: bool, fetch: bool) -> None:
+    """Close runtime/build deps, fetch public SRPMs onto GitHub, write github-closure.json.
+
+    meta-rocket-github (created by `create`) then installs those git-* recipes
+    instead of Poky recipes-core.
+    """
+    seeds: tuple[str, ...]
+    if rhel_image or not names:
+        seeds = tuple(dict.fromkeys((*names, *rhel_image_seeds())))
+    else:
+        seeds = names
+    result = own_packages(root, seeds, fetch=fetch)
+    click.echo(f"Seeds: {', '.join(result.closure.seeds)}")
+    click.echo(f"Runtime on GitHub: {len(result.closure.runtime)}  {', '.join(result.closure.runtime)}")
+    click.echo(f"Build on GitHub: {len(result.closure.build)}  {', '.join(result.closure.build) or '(none)'}")
+    if result.closure.missing:
+        click.echo(f"Still missing SRPMs: {', '.join(result.closure.missing)}")
+    if result.closure.skipped:
+        click.echo(f"Skipped (toolchain/factory): {', '.join(result.closure.skipped[:24])}")
+    for name, msg in result.fetched:
+        click.echo(f"  {name}: {msg}")
+    click.echo(f"Wrote {result.closure_path}")
+    click.echo("Next: python -m yoctowizard create --from-git {root} -o output/rocket_linux --arch x86_64".format(root=root))
+    click.echo("Then copy the project to the VM and: bash ./build-kirkstone.sh --kernel && bash ./build-kirkstone.sh --image")
 
 
 @main.command("fetch")
@@ -238,6 +282,7 @@ def create(
     click.echo(f"Wrote {dest}")
     click.echo("Spec files were not modified (same rule as mcp-mock). Recipes are generated from them.")
     click.echo("Distro is Rocket Linux; image is rocket_linux (not packagegroup-core-boot).")
+    click.echo("meta-rocket-github (priority 20) installs GitHub git-* recipes, not Poky recipes-core.")
     click.echo(f"Runtime migration phase: {runtime_phase}")
     if owned_packages:
         click.echo(f"Rocket-owned image packages: {', '.join(owned_packages)}")
@@ -250,7 +295,6 @@ def create(
     click.echo(f"  bash {dest / 'build-kirkstone.sh'} --image")
     click.echo(f"  bash {dest / 'build-kirkstone.sh'} --all")
     click.echo("Single package (like make REPO=mcp10 mockbuild):")
-    click.echo(f"  bash {dest / 'build-kirkstone.sh'} --package hello-mcp")
     click.echo(f"  bash {dest / 'build-kirkstone.sh'} --package git-acl")
     click.echo("RPMs: tmp/deploy/rpm/")
 
@@ -274,6 +318,105 @@ def build(project: Path, package: str | None, image_name: str) -> None:
         return
     os.chmod(script, 0o755)
     raise SystemExit(subprocess.call(args))
+
+
+@main.command("security-scan")
+@click.option(
+    "-d",
+    "--from-git",
+    "root",
+    type=click.Path(path_type=Path),
+    default=DEFAULT_SOURCES,
+    help="Package git tree (spec + SOURCES).",
+)
+@click.option("--package", "names", multiple=True, help="Only these packages (default: all).")
+@click.option(
+    "--projects",
+    "projects_root",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Scan packages in each generated project under this folder.",
+)
+@click.option("--check-open", is_flag=True, help="Query public OSV for CVEs not on git.")
+@click.option("--update", "do_update", is_flag=True, help="Fetch latest public src.rpm for packages with open CVEs.")
+@click.option("--yes", "yes", is_flag=True, help="Required with --update (no prompt).")
+def security_scan_cmd(
+    root: Path,
+    names: tuple[str, ...],
+    projects_root: Path | None,
+    check_open: bool,
+    do_update: bool,
+    yes: bool,
+) -> None:
+    """List patched CVEs on git; optionally show open public CVEs and update."""
+    from yoctowizard.studio import apply_approved_updates, security_report, security_report_for_projects
+
+    if projects_root is not None:
+        report = security_report_for_projects(
+            root, projects_root, check_open=check_open or do_update
+        )
+        click.echo(
+            f"{len(report.get('projects') or [])} project(s), "
+            f"{report.get('open_count', 0)} open OSV, "
+            f"{report.get('update_count', 0)} newer public src.rpm"
+        )
+        for proj in report.get("projects") or []:
+            click.echo(
+                f"  {proj['name']} ({proj['arch']}): "
+                f"{proj['open_count']} open, {proj['update_count']} newer src.rpm, "
+                f"{len(proj['packages'])} packages in build"
+            )
+            for row in proj.get("rows") or []:
+                click.echo(
+                    f"    {row['package']} {row['version']}  {row['cve']}  {row['status']}  {row['where']}"
+                )
+    else:
+        report = security_report(
+            root, names or None, check_open=check_open or do_update, query_osv=bool(names)
+        )
+        click.echo(
+            f"{report['cve_count']} CVE IDs on git, {report.get('open_count', 0)} open OSV, "
+            f"{report.get('update_count', 0)} newer public src.rpm"
+        )
+        for row in report["rows"]:
+            click.echo(f"  {row['package']} {row['version']}  {row['cve']}  {row['status']}  {row['where']}")
+    if do_update:
+        if not yes:
+            raise click.UsageError("Refusing --update without --yes")
+        to_fetch = report.get("updatable") or []
+        if not to_fetch:
+            click.echo("No newer public src.rpm and no open CVEs — nothing to update.")
+            return
+        click.echo("Updating: " + ", ".join(to_fetch))
+        for item in apply_approved_updates(root, to_fetch):
+            click.echo(f"  {item['name']}: {item['result']}")
+
+
+@main.command("studio")
+@click.option(
+    "-d",
+    "--from-git",
+    "root",
+    type=click.Path(path_type=Path),
+    default=DEFAULT_SOURCES,
+    help="Package git tree (spec + SOURCES).",
+)
+@click.option(
+    "-o",
+    "--output-root",
+    type=click.Path(path_type=Path),
+    default=Path("output"),
+    help="Folder that holds generated Yocto projects.",
+)
+@click.option("--poky-path", default=KIRKSTONE_POKY, show_default=True)
+@click.option("--no-splash", is_flag=True, help="Skip the launch screen.")
+def studio_cmd(root: Path, output_root: Path, poky_path: str, no_splash: bool) -> None:
+    """Python desktop UI: requirement → git check → fetch → deps → recipes."""
+    from yoctowizard.studio_ui import run_studio
+
+    click.echo(f"Git tree: {root.resolve()}")
+    click.echo(f"Projects: {output_root.resolve()}")
+    run_studio(git_root=root, output_root=output_root, poky_path=poky_path, splash=not no_splash)
 
 
 if __name__ == "__main__":

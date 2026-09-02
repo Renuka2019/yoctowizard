@@ -7,7 +7,7 @@
 #   ./build-kirkstone.sh --image               # rocket-linux → rocket_linux
 #   ./build-kirkstone.sh --test                # boot under QEMU; run ping/SSH tests
 #   ./build-kirkstone.sh --all                 # kernel, then packages, then image
-#   ./build-kirkstone.sh --package hello-mcp   # one recipe (like mockbuild)
+#   ./build-kirkstone.sh --package git-acl     # one recipe (like mockbuild)
 # Add --offline after DL_DIR/layers are populated to forbid network fetches.
 set -e
 
@@ -79,6 +79,7 @@ echo "Mode: $MODE"
 . "$POKY/oe-init-build-env" "$ROOT/build"
 
 bitbake-layers add-layer "$ROOT/meta-yoctowizard" || true
+bitbake-layers add-layer "$ROOT/meta-rocket-github" || true
 
 # Always last in local.conf so an old DISTRO=poky / linux-yocto cannot win.
 # MACHINE is genericx86-64 for a new Rocket Linux tree. Do not reuse a qemux86-64 tmp/.

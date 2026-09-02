@@ -10,11 +10,17 @@ from pathlib import Path
 from importlib.resources import files as pkg_files
 from jinja2 import Environment, PackageLoader, select_autoescape
 
-from yoctowizard.catalog import bbmask_for_recipes, skip_bitbake_recipe
+from yoctowizard.catalog import DROPPED_PACKAGES, bbmask_for_recipes, skip_bitbake_recipe
 from yoctowizard.deps import inventory
 from yoctowizard.git_packages import GitPackage
 from yoctowizard.mapper import MapResult
-from yoctowizard.provenance import evaluate_provenance, recipe_name, stock_package_name
+from yoctowizard.provenance import (
+    evaluate_provenance,
+    github_provider_list,
+    github_runtime_list,
+    recipe_name,
+    stock_package_name,
+)
 from yoctowizard.recipe import GeneratedRecipe, recipe_from_package
 
 KIRKSTONE_POKY = "/home/renuka/poky"
@@ -25,6 +31,32 @@ ARCH_TO_MACHINE = {
     "ppc64": "qemuppc64",
     "s390x": "qemux86-64",  # no stock kirkstone qemu machine; demo on x86
 }
+MACHINE_TO_ARCH = {
+    "genericx86-64": "x86_64",
+    "qemux86-64": "x86_64",
+    "qemuppc64": "ppc64le",
+}
+
+# Merged after x86_64_defconfig. RHEL certs/BTF break a defconfig build.
+_KERNEL_ROCKET_CFG = """\
+CONFIG_CGROUPS=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_FAIR_GROUP_SCHED=y
+CONFIG_CFS_BANDWIDTH=y
+# CONFIG_DEBUG_INFO_BTF is not set
+CONFIG_SYSTEM_TRUSTED_KEYS=""
+CONFIG_SYSTEM_REVOCATION_KEYS=""
+# CONFIG_MODULE_SIG_ALL is not set
+# psplash needs a built-in framebuffer (modules load too late). BIOS QEMU: vesafb.
+CONFIG_FB=y
+CONFIG_FB_VESA=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_DRM=y
+CONFIG_DRM_BOCHS=y
+"""
 
 
 def generate_project(
@@ -61,22 +93,32 @@ def generate_project(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(tarball, dest)
             continue
+        if pkg.path.name in DROPPED_PACKAGES or pkg.spec.name in DROPPED_PACKAGES:
+            continue
         if skip_bitbake_recipe(pkg.catalog):
             continue
         rec = recipe_from_package(pkg)
         generated.append(rec)
         if rec.skip:
             continue
-        # Spec-only packages have no tarball yet — do not emit a broken .bb
-        # (BitBake would warn: MISSING-run-yoctowizard-fetch-sources).
-        if rec.missing_sources:
+        # Spec-only packages have no tarball yet — do not emit a broken .bb.
+        # Extra SourceN from a disabled %if must not block when the archive exists.
+        if rec.missing_sources and not any(
+            n.lower().endswith(ext)
+            for n in rec.files
+            for ext in (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip", ".whl")
+        ):
             continue
-        recipe_dir = output_dir / "meta-yoctowizard" / "recipes-fromgit" / rec.name
+        layer = "meta-rocket-github" if rec.name.startswith("git-") else "meta-yoctowizard"
+        recipe_dir = output_dir / layer / "recipes-fromgit" / rec.name
         files_dir = recipe_dir / "files"
         files_dir.mkdir(parents=True, exist_ok=True)
         _write_unix(recipe_dir / rec.recipe_filename, rec.content)
         for fname, src in rec.files.items():
             shutil.copy2(src, files_dir / fname)
+
+    kernel_files.mkdir(parents=True, exist_ok=True)
+    _write_unix(kernel_files / "defconfig-rocket.cfg", _KERNEL_ROCKET_CFG)
 
     image_packages: list[str] = []
     if map_result:
@@ -114,12 +156,18 @@ def generate_project(
     for package in image_packages:
         if package not in runtime_packages:
             runtime_packages.append(package)
+    github_runtime_packages = list(
+        github_runtime_list(generated, source_git=source_git)
+    )
+    github_provider_preferences = github_provider_list(generated)
     ctx = {
         "image_name": image_name,
         "machine": machine,
         "poky_path": poky_path,
         "packages": image_packages,
         "runtime_packages": runtime_packages,
+        "github_runtime_packages": github_runtime_packages,
+        "github_provider_preferences": github_provider_preferences,
         "runtime_phase": runtime_phase,
         "strict_runtime": runtime_phase != "bootstrap" or bool(owned_packages),
         "tmp_dir_name": "tmp-rocket-complete" if runtime_phase == "complete" else "tmp",
@@ -153,9 +201,16 @@ def generate_project(
         "meta-yoctowizard/conf/layer.conf": "layer.conf.j2",
         "meta-yoctowizard/conf/distro/rocket.conf": "rocket.conf.j2",
         f"meta-yoctowizard/recipes-core/images/{image_name}.bb": "image.bb.j2",
+        "meta-yoctowizard/recipes-core/images/rocket-initramfs.bb": "rocket-initramfs.bb.j2",
+        "meta-yoctowizard/wic/rocket-bios.wks": "rocket-bios.wks.j2",
+        "meta-yoctowizard/wic/rocket-syslinux.cfg": "rocket-syslinux.cfg.j2",
         "meta-yoctowizard/recipes-core/packagegroups/packagegroup-rocket-linux.bb": "packagegroup-rocket-linux.bb.j2",
         "meta-yoctowizard/recipes-core/packagegroups/rocket-fromgit.bb": "rocket-fromgit.bb.j2",
         "meta-yoctowizard/recipes-kernel/linux/linux-rocket_5.14.bb": "linux-rocket_5.14.bb.j2",
+        "meta-rocket-github/conf/layer.conf": "github-layer.conf.j2",
+        "meta-rocket-github/conf/distro/rocket-github-providers.inc": "rocket-github-providers.inc.j2",
+        "meta-rocket-github/recipes-core/packagegroups/packagegroup-rocket-github.bb": "packagegroup-rocket-github.bb.j2",
+        f"meta-rocket-github/recipes-core/images/{image_name}.bbappend": "rocket-linux.bbappend.j2",
         "conf/offline.conf": "offline.conf.j2",
         "verify-runtime-provenance.py": "verify-runtime-provenance.py.j2",
         "build-kirkstone.sh": "build-kirkstone.sh.j2",
@@ -174,13 +229,14 @@ def generate_project(
         "yocto_release": "kirkstone",
         "poky_path": poky_path,
         "machine": machine,
+        "arch": MACHINE_TO_ARCH.get(machine, machine),
         "distro": "rocket",
         "distro_name": "Rocket Linux",
         "image_name": image_name,
         "image_basename": "rocket_linux",
         "kernel": "linux-rocket (5.14.0, x86_64_defconfig)",
         "kernel_from_git": bool(kernel_git_tarball),
-        "image_packages": runtime_packages,
+        "image_packages": github_runtime_packages,
         "runtime_phase": runtime_phase,
         "runtime_provenance": provenance.manifest,
         "git_recipes": [
@@ -217,9 +273,11 @@ def _drop_legacy_generated(output_dir: Path) -> None:
         old = kernel_dir / stale
         if old.exists():
             old.unlink()
-    fromgit = output_dir / "meta-yoctowizard/recipes-fromgit"
-    keep = {"hello-mcp", "mcp-banner"}
-    if fromgit.is_dir():
+    keep: set[str] = set()
+    for layer in ("meta-yoctowizard", "meta-rocket-github"):
+        fromgit = output_dir / layer / "recipes-fromgit"
+        if not fromgit.is_dir():
+            continue
         for child in list(fromgit.iterdir()):
             if not child.is_dir():
                 continue
@@ -229,14 +287,24 @@ def _drop_legacy_generated(output_dir: Path) -> None:
 
 
 def _kernel_source_archive(files: list[Path]) -> Path | None:
-    archives = [
-        p
-        for p in files
-        if p.name.endswith((".tar.xz", ".tar.gz", ".tar.bz2"))
-        and p.name.startswith("linux-")
-        and "stablelist" not in p.name
-        and "kabi" not in p.name
-    ]
+    """Pick kernel.org linux-5.14.tar.xz, not the RHEL linux-5.14.0-*.el9 tarball."""
+
+    def usable(p: Path) -> bool:
+        n = p.name.lower()
+        if not n.startswith("linux-"):
+            return False
+        if not n.endswith((".tar.xz", ".tar.gz", ".tar.bz2")):
+            return False
+        if "stablelist" in n or "kabi" in n:
+            return False
+        if ".el" in n or "rhel" in n or "redhat" in n:
+            return False
+        return True
+
+    archives = [p for p in files if usable(p)]
+    preferred = [p for p in archives if p.name.startswith("linux-5.14.tar.")]
+    if preferred:
+        return preferred[0]
     if not archives:
         return None
     return max(archives, key=lambda p: p.stat().st_size if p.is_file() else 0)
@@ -264,11 +332,25 @@ def _copy_splash(output_dir: Path) -> None:
     src = pkg_files("yoctowizard.data").joinpath("psplash-rocket.png")
     shutil.copyfile(src, dest_dir / "psplash-rocket.png")
     _write_unix(
+        dest_dir / "fb.conf",
+        "[Unit]\n"
+        "# Skip (do not fail boot) when QEMU is -nographic / no /dev/fb0.\n"
+        "ConditionPathExists=/dev/fb0\n",
+    )
+    _write_unix(
         output_dir / "meta-yoctowizard/recipes-core/psplash/psplash_%.bbappend",
         'FILESEXTRAPATHS:prepend := "${THISDIR}/files:"\n'
-        "# Artwork is logo + title only. The fake PNG dashes are removed.\n"
-        "# psplash paints a real boot progress bar from systemd.\n"
-        'SPLASH_IMAGES = "file://psplash-rocket.png;outsuffix=default"\n',
+        'SRC_URI += "file://fb.conf"\n'
+        "# Artwork is logo + title only. psplash paints a real progress bar.\n"
+        'SPLASH_IMAGES = "file://psplash-rocket.png;outsuffix=default"\n'
+        "\n"
+        "do_install:append() {\n"
+        "    install -d ${D}${systemd_system_unitdir}/psplash-start.service.d\n"
+        "    install -m 0644 ${WORKDIR}/fb.conf \\\n"
+        "        ${D}${systemd_system_unitdir}/psplash-start.service.d/fb.conf\n"
+        "}\n"
+        "\n"
+        'FILES:${PN} += "${systemd_system_unitdir}/psplash-start.service.d"\n',
     )
 
 

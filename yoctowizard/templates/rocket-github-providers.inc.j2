@@ -1,0 +1,5 @@
+# Target providers from GitHub spec+SOURCES. class-target only so Poky
+# *-native (gettext-native, bison-native, …) stays the build toolchain.
+{% for preference in github_provider_preferences %}
+PREFERRED_PROVIDER_{{ preference.provider }}:class-target = "{{ preference.recipe }}"
+{% endfor %}

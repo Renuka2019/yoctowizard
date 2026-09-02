@@ -26,6 +26,8 @@ def test_runtime_package_replacement_is_target_only():
     assert "attr" not in packages
     assert "acl" not in packages
     assert "glibc" in packages
+    assert "rpm" in packages
+    assert "dnf" in packages
     assert "${VIRTUAL-RUNTIME_init_manager}" in packages
 
 

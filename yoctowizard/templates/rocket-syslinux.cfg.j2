@@ -1,0 +1,10 @@
+SERIAL 0 115200
+ALLOWOPTIONS 1
+PROMPT 0
+TIMEOUT 20
+DEFAULT boot
+
+LABEL boot
+  KERNEL /bzImage
+  INITRD /initramfs.img
+  APPEND root=LABEL=platform rootwait rootfstype=ext4 console=ttyS0,115200 console=tty0 vga=791

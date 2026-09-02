@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable
 
+from yoctowizard.closure import load_closure
 from yoctowizard.git_packages import GitPackage
 from yoctowizard.recipe import GeneratedRecipe, VALIDATED_RUNTIME_ADAPTERS
 
@@ -49,7 +51,7 @@ STOCK_PACKAGE_NAMES = {
     "pam": "libpam",
 }
 
-LOCAL_PACKAGE_NAMES = frozenset({"hello-mcp", "mcp-banner"})
+LOCAL_PACKAGE_NAMES = frozenset()
 INDIRECT_BOOTSTRAP_PACKAGES = ("psplash", "rpm", "dnf")
 
 BASE_RUNTIME_PACKAGES = (
@@ -91,10 +93,10 @@ BASE_RUNTIME_PACKAGES = (
     "ncurses",
     "readline",
     "zlib",
-    "attr",
-    "acl",
-    "hello-mcp",
-    "mcp-banner",
+    "rpm",
+    "dnf",
+    "git-attr",
+    "git-acl",
     "${MACHINE_ESSENTIAL_EXTRA_RDEPENDS}",
 )
 
@@ -157,6 +159,56 @@ def runtime_package_list(owned: Iterable[str]) -> tuple[str, ...]:
         if name not in {"systemd", "psplash"}
     }
     return tuple(replacements.get(package, package) for package in BASE_RUNTIME_PACKAGES)
+
+
+def github_runtime_list(
+    generated: Iterable[GeneratedRecipe],
+    *,
+    source_git: str | None = None,
+) -> tuple[str, ...]:
+    """Image package names: git-* when a GitHub recipe exists, else bootstrap PN."""
+    replacements: dict[str, str] = {}
+    available: set[str] = set()
+    for rec in generated:
+        if rec.skip or rec.missing_sources or not rec.recipe_filename:
+            continue
+        available.add(rec.name)
+        if rec.source_name in LOCAL_PACKAGE_NAMES:
+            replacements[rec.name] = rec.name
+            continue
+        if rec.name.startswith("git-"):
+            replacements[stock_package_name(rec.source_name)] = rec.name
+    packages: list[str] = []
+    for package in BASE_RUNTIME_PACKAGES:
+        mapped = replacements.get(package, package)
+        if mapped.startswith("git-") and mapped not in available:
+            mapped = package[4:] if package.startswith("git-") else package
+        if mapped.startswith("git-") and mapped not in available:
+            continue
+        packages.append(mapped)
+    extra = ["rpm", "dnf"]
+    closure = load_closure(Path(source_git) if source_git else None)
+    if closure:
+        extra.extend(closure.get("runtime") or [])
+    for name in extra:
+        install = replacements.get(stock_package_name(name), recipe_name(name) if name not in LOCAL_PACKAGE_NAMES else name)
+        if install in available and install not in packages:
+            packages.append(install)
+    return tuple(dict.fromkeys(packages))
+
+
+def github_provider_list(generated: Iterable[GeneratedRecipe]) -> list[dict[str, str]]:
+    seen: set[str] = set()
+    prefs: list[dict[str, str]] = []
+    for rec in generated:
+        if rec.skip or rec.missing_sources or not rec.name.startswith("git-"):
+            continue
+        provider = stock_package_name(rec.source_name)
+        if provider in seen:
+            continue
+        seen.add(provider)
+        prefs.append({"provider": provider, "recipe": rec.name})
+    return prefs
 
 
 def evaluate_provenance(

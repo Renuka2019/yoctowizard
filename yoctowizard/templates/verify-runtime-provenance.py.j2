@@ -59,8 +59,6 @@ def main() -> int:
 
     if policy["phase"] == "complete" and shutil.which("oe-pkgdata-util"):
         allowed_recipes = {
-            "hello-mcp",
-            "mcp-banner",
             "linux-rocket",
             "packagegroup-rocket-linux",
         }

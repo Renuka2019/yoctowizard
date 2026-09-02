@@ -1,0 +1,34 @@
+SUMMARY = "Rocket Linux initramfs (cpio, loaded next to vmlinuz)"
+DESCRIPTION = "Small ramfs: mount the real root (LABEL=platform) then switch_root. \
+Not the full rocket_linux userland. Deployed as initramfs.img beside vmlinuz."
+LICENSE = "MIT"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+
+inherit core-image
+
+IMAGE_FSTYPES = "cpio.gz"
+IMAGE_FEATURES = ""
+IMAGE_LINGUAS = ""
+IMAGE_NAME_SUFFIX = ""
+IMAGE_BASENAME = "rocket-initramfs"
+IMAGE_NAME = "rocket-initramfs"
+IMAGE_LINK_NAME = "rocket-initramfs"
+IMAGE_ROOTFS_SIZE = "8192"
+IMAGE_ROOTFS_EXTRA_SPACE = "0"
+
+IMAGE_INSTALL = ""
+PACKAGE_INSTALL = "initramfs-framework-base initramfs-module-rootfs initramfs-module-udev busybox base-passwd"
+BAD_RECOMMENDATIONS += "busybox-syslog"
+
+IMAGE_POSTPROCESS_COMMAND += "rocket_link_initramfs; "
+rocket_link_initramfs() {
+    cd "${IMGDEPLOYDIR}" || return 0
+    for f in rocket-initramfs.cpio.gz rocket-initramfs-${MACHINE}.cpio.gz \
+             ${IMAGE_LINK_NAME}.cpio.gz ${IMAGE_NAME}.cpio.gz; do
+        if [ -e "$f" ]; then
+            ln -sfn "$f" initramfs.img
+            cp -f "$f" "${DEPLOY_DIR_IMAGE}/initramfs.img" 2>/dev/null || true
+            break
+        fi
+    done
+}

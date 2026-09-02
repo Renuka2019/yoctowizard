@@ -24,7 +24,7 @@ SDKPATHINSTALL = "/opt/rocket/${SDK_VERSION}"
 DISTRO_EXTRA_RDEPENDS = ""
 DISTRO_EXTRA_RRECOMMENDS = ""
 
-# RPM: name-version-rocket.${PR}.arch  e.g. hello-mcp-1.0-rocket.1.x86_64.rpm
+# RPM: name-version-rocket.${PR}.arch  e.g. git-acl-2.4.0-rocket.1.x86_64.rpm
 PKGR:class-target = "rocket.${PR}"
 TUNE_PKGARCH = "x86_64"
 
@@ -33,15 +33,24 @@ TUNE_PKGARCH = "x86_64"
 # linux-yocto: meta-yocto-bsp linux-yocto*.bbappend files would then have
 # no recipe to apply to.
 PREFERRED_PROVIDER_virtual/kernel = "linux-rocket"
+PREFERRED_PROVIDER_attr:class-target = "git-attr"
+PREFERRED_PROVIDER_acl:class-target = "git-acl"
+require conf/distro/rocket-github-providers.inc
 {% for preference in owned_provider_preferences %}
 PREFERRED_PROVIDER_{{ preference.provider }}:class-target = "{{ preference.recipe }}"
 {% endfor %}
 
 # Do not BBMASK Poky recipes: they may also provide required *-native variants.
 
-# Boot splash: psplash draws a live bar on the Rocket-Linux logo (not a fake PNG bar).
-APPEND:append = " quiet splash"
-QB_KERNEL_CMDLINE_APPEND:append = " quiet splash"
+# genericx86-64 machine file defaults to grub-efi + genericx86.wks.in.
+# forcevariable wins over the machine config.
+EFI_PROVIDER:forcevariable = ""
+WKS_FILE:forcevariable = "rocket-bios.wks"
+MACHINE_FEATURES:remove = "efi"
+
+# Boot splash: psplash needs a framebuffer (QEMU -vga std, not -nographic).
+APPEND:append = " quiet splash vga=791"
+QB_KERNEL_CMDLINE_APPEND:append = " quiet splash vga=791"
 
 # RHEL-style: systemd + PAM + GNU coreutils, not busybox/sysv.
 DISTRO_FEATURES:append = " pam systemd"

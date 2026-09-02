@@ -30,35 +30,9 @@ class CatalogEntry:
 
 # Runtime recipes are git-<name> so Poky acl/bash/util-linux natives stay.
 # Boot/libc still need Poky as the builder; factory tarballs stay on git.
+DROPPED_PACKAGES = frozenset({"hello-mcp", "mcp-banner"})
+
 BASIC_PACKAGES: tuple[CatalogEntry, ...] = (
-    CatalogEntry(
-        name="hello-mcp",
-        version="1.0",
-        license="MIT",
-        summary="Demo package not in MCP — built from spec+SOURCES on git",
-        url=None,
-        tarball=None,
-        origin="local",
-        role="customer-new",
-        in_image=True,
-        local=True,
-        build="make",
-        extra_sources=("hello-mcp.c", "Makefile", "LICENSE"),
-    ),
-    CatalogEntry(
-        name="mcp-banner",
-        version="1.0",
-        license="MIT",
-        summary="Prints the customer image banner",
-        url=None,
-        tarball=None,
-        origin="local",
-        role="customer-new",
-        in_image=True,
-        local=True,
-        build="install",
-        extra_sources=("mcp-banner.sh", "LICENSE"),
-    ),
     CatalogEntry(
         name="linux",
         version="5.14",
@@ -418,6 +392,28 @@ BASIC_PACKAGES: tuple[CatalogEntry, ...] = (
         role="network",
         need="runtime",
     ),
+    CatalogEntry(
+        name="rpm",
+        version="4.16.1.3",
+        license="GPLv2+",
+        summary="RPM package manager (RHEL-like image)",
+        url=None,
+        tarball=None,
+        origin="CentOS Stream 9 / Fedora rpm src.rpm",
+        role="package-management",
+        need="runtime",
+    ),
+    CatalogEntry(
+        name="dnf",
+        version="4.14.0",
+        license="GPLv2+",
+        summary="DNF package manager (RHEL-like image)",
+        url=None,
+        tarball=None,
+        origin="CentOS Stream 9 / Fedora dnf src.rpm",
+        role="package-management",
+        need="runtime",
+    ),
     # --- build-time deps (spec+SOURCES on git; BitBake often uses *-native) ---
     CatalogEntry(
         name="elfutils",
@@ -652,6 +648,8 @@ def skip_bitbake_recipe(entry: CatalogEntry | None) -> bool:
     """Factory/build/busybox stay on git as spec only; OE still compiles them."""
     if entry is None:
         return False
+    if entry.name in DROPPED_PACKAGES:
+        return True
     if entry.name == "busybox" or entry.build == "busybox":
         return True
     return entry.need in {"factory", "build"} or entry.build in {"kernel", "factory"}

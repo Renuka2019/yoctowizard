@@ -10,7 +10,8 @@ def test_inventory_splits_runtime_build_factory():
     assert "wget" in names_r
     assert "bzip2" in names_r
     assert "pam" in names_r
-    assert "hello-mcp" in names_r
+    assert "hello-mcp" not in names_r
+    assert "mcp-banner" not in names_r
     assert "bison" in names_b
     assert "gettext" in names_b
     assert "elfutils" in names_b
@@ -25,8 +26,6 @@ def test_inventory_splits_runtime_build_factory():
     assert wget["git_recipe"] == "git-wget"
     assert wget["in_image"] is True
     assert wget["provenance_class"] == "runtime"
-    hello = next(p for p in data["runtime"] if p["name"] == "hello-mcp")
-    assert hello["git_recipe"] == "hello-mcp"
 
 
 def test_git_prefix_does_not_skip_attr_acl():

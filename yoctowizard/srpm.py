@@ -16,12 +16,14 @@ from pathlib import Path
 
 from yoctowizard.catalog import BASIC_PACKAGES
 from yoctowizard.git_packages import _download, materialize_tree
+from yoctowizard.rpm_map import source_package
 
 # Distro RPM name when it differs from our folder name.
 SRPM_NAME = {
     "linux": "kernel",
     "shadow": "shadow-utils",
     "iproute2": "iproute",
+    "grub": "grub2",
 }
 
 CENTOS_BASEOS = "https://mirror.stream.centos.org/9-stream/BaseOS/source/tree/Packages"
@@ -32,39 +34,67 @@ FEDORA = "https://dl.fedoraproject.org/pub/fedora/linux/releases/41/Everything/s
 _HREF = re.compile(r"""(?:href=["']|/| )([A-Za-z0-9._+-]+\.src\.rpm)["'\s|<]""", re.I)
 
 
-def fetch_srpms(root: Path, names: list[str] | None = None) -> list[tuple[str, str]]:
+def fetch_srpms(
+    root: Path,
+    names: list[str] | None = None,
+    *,
+    materialize: bool = True,
+) -> list[tuple[str, str]]:
     """Download official src.rpm, keep it under SRPMS/, extract spec + SOURCES."""
-    root = materialize_tree(root)
-    wanted = set(names) if names else None
+    root = root.resolve()
+    if materialize:
+        root = materialize_tree(root)
+    else:
+        root.mkdir(parents=True, exist_ok=True)
+    catalog = {entry.name: entry for entry in BASIC_PACKAGES}
+    if names:
+        wanted = list(dict.fromkeys(names))
+    else:
+        wanted = [entry.name for entry in BASIC_PACKAGES]
     results: list[tuple[str, str]] = []
-    for entry in BASIC_PACKAGES:
-        if wanted and entry.name not in wanted:
-            continue
-        if entry.local:
-            results.append((entry.name, "local demo package — not a distro SRPM"))
+    for name in wanted:
+        entry = catalog.get(name)
+        if entry and entry.local:
+            results.append((name, "local demo package — not a distro SRPM"))
             continue
         try:
-            url, rpm_name = resolve_srpm(entry.name)
-            pkg = root / entry.name
-            srpm_dir = pkg / "SRPMS"
-            srpm_dir.mkdir(parents=True, exist_ok=True)
-            srpm_path = srpm_dir / rpm_name
-            if not srpm_path.exists() or srpm_path.stat().st_size == 0:
-                _download(url, srpm_path)
-            spec, sources = extract_srpm(srpm_path, pkg)
-            meta = {
-                "name": entry.name,
-                "srpm": rpm_name,
-                "srpm_url": url,
-                "origin": "public CentOS Stream 9 / EPEL 9 / Fedora src.rpm",
-                "spec": spec.name,
-                "extracted_sources": [p.name for p in sources],
-            }
-            (pkg / "source.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-            results.append((entry.name, f"{rpm_name} -> {spec.name} + {len(sources)} SOURCES"))
+            folder = source_package(name) or name
+            results.append((name, fetch_one_srpm(root, folder)))
         except Exception as exc:  # noqa: BLE001
-            results.append((entry.name, f"FAILED: {exc}"))
+            results.append((name, f"FAILED: {exc}"))
     return results
+
+
+def fetch_one_srpm(root: Path, folder_name: str, *, force: bool = False) -> str:
+    """Fetch one public src.rpm into root/<folder>/ spec+SOURCES."""
+    url, rpm_name = resolve_srpm(folder_name)
+    pkg = root / folder_name
+    srpm_dir = pkg / "SRPMS"
+    srpm_dir.mkdir(parents=True, exist_ok=True)
+    srpm_path = srpm_dir / rpm_name
+    if force or not srpm_path.exists() or srpm_path.stat().st_size == 0:
+        _download(url, srpm_path)
+    spec, sources = extract_srpm(srpm_path, pkg)
+    if force:
+        keep = {p.name for p in sources}
+        source_dir = pkg / "SOURCES"
+        if source_dir.is_dir():
+            for old in source_dir.iterdir():
+                if old.is_file() and old.name not in keep and old.name != ".gitkeep":
+                    old.unlink()
+        for extra_spec in pkg.glob("*.spec"):
+            if extra_spec.resolve() != spec.resolve():
+                extra_spec.unlink()
+    meta = {
+        "name": folder_name,
+        "srpm": rpm_name,
+        "srpm_url": url,
+        "origin": "public CentOS Stream 9 / EPEL 9 / Fedora src.rpm",
+        "spec": spec.name,
+        "extracted_sources": [p.name for p in sources],
+    }
+    (pkg / "source.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return f"{rpm_name} -> {spec.name} + {len(sources)} SOURCES"
 
 
 def resolve_srpm(folder_name: str) -> tuple[str, str]:

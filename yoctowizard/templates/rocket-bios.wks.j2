@@ -1,0 +1,9 @@
+# short-description: Rocket Linux BIOS/MBR disk (SeaBIOS, not EFI)
+# long-description: Legacy PC BIOS layout. QEMU default firmware is SeaBIOS;
+# do not pass -bios OVMF. genericx86-64 otherwise emits EFI/GPT + grub-efi.
+
+part /boot --source bootimg-pcbios --sourceparams="configfile=rocket-syslinux.cfg" --ondisk sda --label boot --active --align 1024
+part / --source rootfs --ondisk sda --fstype=ext4 --label platform --align 1024 --use-uuid
+part swap --ondisk sda --size 44 --label swap1 --fstype=swap
+
+bootloader --ptable msdos --timeout=2 --append="root=LABEL=platform rootwait rootfstype=ext4 console=ttyS0,115200 console=tty0 vga=791"

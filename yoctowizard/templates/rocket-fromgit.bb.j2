@@ -1,0 +1,15 @@
+SUMMARY = "Build every git spec recipe (not an image)"
+DESCRIPTION = "DEPENDS-only target: compile GitHub spec+SOURCES. \
+Does not install build tools onto rocket_linux."
+LICENSE = "MIT"
+
+inherit allarch
+
+{% if fromgit_recipes %}
+DEPENDS = "{{ fromgit_recipes | join(' ') }}"
+{% endif %}
+
+ALLOW_EMPTY:${PN} = "1"
+do_configure[noexec] = "1"
+do_compile[noexec] = "1"
+do_install[noexec] = "1"

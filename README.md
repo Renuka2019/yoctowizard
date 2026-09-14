@@ -1,6 +1,8 @@
 # yoctowizard
 
-Customer-team **build tool**: take packages as **spec + SOURCES on git**, generate Yocto recipes, build with BitBake. Output is **`.rpm`** (and an optional image).
+Rocket Linux build tool: take packages as **spec + SOURCES on git**, generate
+BitBake recipes, build Rocket RPMs and optionally compose `rocket_linux`.
+OpenEmbedded is build machinery; runtime provenance is tracked separately.
 
 Does **not** copy MCP CVS. Does **not** use RHEL Customer Portal SRPMs. Does **not** run mcp-mock.
 
@@ -14,8 +16,8 @@ your git   pkg/pkg.spec + pkg/SOURCES/
 yoctowizard create     →  .bb recipes (file:// only)
         │
         ▼
-bitbake hello-mcp      →  tmp/deploy/rpm/*.rpm
-bitbake custom-image   →  bootable image that includes hello-mcp
+bitbake git-acl        →  tmp/deploy/rpm/*.rpm
+bitbake rocket-linux   →  rocket_linux image (systemd + GNU userland + wget)
 ```
 
 ## Basic-functionality packages on git
@@ -24,14 +26,13 @@ These live under `examples/mcp-sources/` (push that folder to git):
 
 | Role | Packages |
 |---|---|
-| Demo (yours, complete in git) | `hello-mcp`, `mcp-banner` |
 | Boot | `linux` 5.14 |
 | Shell + core | `busybox`, `bash`, `coreutils`, `findutils`, `grep`, `sed`, `gawk`, `which`, `tar`, `gzip`, `xz` |
 | Libs | `zlib`, `openssl`, `ncurses`, `readline`, `attr`, `acl` |
 | Admin | `util-linux`, `procps-ng`, `psmisc`, `less`, `shadow`, `sudo`, `tzdata`, `e2fsprogs` |
 | Network | `iproute2`, `iputils`, `openssh`, `curl`, `wget` |
 
-**hello-mcp** and **mcp-banner** are already full source. The rest are **specs + download URLs**. Fill tarballs with `yoctowizard fetch-sources` (public upstream, same projects CentOS Stream rebuilds).
+The rest are **specs + download URLs**. Fill tarballs with `yoctowizard fetch-sources` (public upstream, same projects CentOS Stream rebuilds).
 
 Poky still provides **bitbake + cross-gcc + glibc sysroot**. That is the builder, not the customer package git.
 
@@ -42,6 +43,22 @@ python3 -m venv .venv
 .venv\Scripts\activate          # Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 ```
+
+## Python UI (Windows)
+
+Double-click **`RocketLinuxStudio.bat`** (or **`RocketLinuxStudio.pyw`**) in this folder.
+A launch screen appears, then the studio. After `pip install -e .` you can also
+double-click `rocket-studio` in the venv `Scripts` folder.
+
+From cmd (same app):
+
+```powershell
+python -m yoctowizard studio --from-git examples/mcp-sources -o output
+yoctowizard studio --from-git examples/mcp-sources -o output
+rocket-studio --from-git examples/mcp-sources -o output
+```
+
+Use `--no-splash` to skip the launch screen. BitBake still runs on the Linux VM.
 
 ## Demo flow
 
@@ -62,11 +79,40 @@ yoctowizard create --from-git examples/mcp-sources -o output/from-git
 # 5. On the Linux VM — one package (like make REPO=mcp10 mockbuild)
 cd output/from-git
 chmod +x build-kirkstone.sh
-./build-kirkstone.sh --package hello-mcp
+./build-kirkstone.sh --package git-acl
 # RPMs: build/tmp/deploy/rpm/
 
-# 6. Optional: full image (ssh + hello-mcp + mcp-banner)
-./build-kirkstone.sh
+# 6. Optional: rocket_linux image (systemd + GNU userland + wget)
+./build-kirkstone.sh --image
+```
+
+### Move validated runtime packages to git sources
+
+The default `bootstrap` phase keeps the existing Poky/OpenEmbedded target
+providers. Select replacements explicitly after their adapters compile:
+
+```bash
+yoctowizard create --from-git examples/mcp-sources -o output/rocket_linux \
+  --arch x86_64 --owned-package attr
+
+# acl automatically selects its owned attr dependency
+yoctowizard create --from-git examples/mcp-sources -o output/rocket_linux \
+  --arch x86_64 --owned-package acl
+```
+
+Selection is fail-closed: generation stops if `SOURCES`, the kernel archive, or
+a validated adapter is missing. `runtime-provenance.json` records owned target
+packages and temporary bootstrap exceptions. `--runtime-phase libraries` and
+later phases are cumulative gates; they intentionally fail until every package
+in that phase has a validated adapter.
+
+After downloads and layers are populated, prove the build is offline:
+
+```bash
+./build-kirkstone.sh --image --offline
+
+# Boot with runqemu and execute Yocto's ping + SSH runtime tests
+./build-kirkstone.sh --test --offline
 ```
 
 On Windows, `yoctowizard build` prints the VM command; BitBake runs on Linux.
@@ -79,13 +125,15 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 
 ## What goes in the image vs what stays on git
 
-| In the **image** | On **git** (spec + SOURCES) |
+| In the **rocket_linux image** (runtime) | On **git** (spec + SOURCES) |
 |---|---|
-| Poky `packagegroup-core-boot` (so it actually boots) | All basic packages listed above |
-| `hello-mcp`, `mcp-banner` built from git | `bitbake git-busybox`, `bitbake git-openssh`, … after fetch-sources |
-| `openssh` from Poky (login) | Same sources mirrored in git for the air-gap story |
+| `packagegroup-rocket-linux`: systemd, GNU coreutils, wget, curl, ssh | All basic packages listed above |
+| GitHub `git-*` recipes when SOURCES exist | `bitbake git-wget`, `bitbake git-bash`, … after fetch-sources |
+| Bootstrap mode: glibc and unprefixed packages from OE recipes | Target replacements are selected as validated `git-*` recipes |
 
-Recipes for CentOS-like packages are named `git-<name>` so they do not replace Poky’s busybox/glibc and break the image. `hello-mcp` is the “customer asked for a package we do not have” path.
+Build-time tools (gcc, autoconf, `*-native`) compile packages and are **not** installed on rocket_linux.
+
+Recipe PNs are `git-<name>` (`git-acl`, `git-bash`, `git-wget`). Poky `*-native` tools stay. The image installs the runtime set (not busybox, not gcc/`*-native`). Specs still have to compile before `--packages` / `--image` succeed.
 
 ## Policy
 
@@ -93,7 +141,7 @@ Recipes for CentOS-like packages are named `git-<name>` so they do not replace P
 |---|---|
 | GNU / kernel.org / busybox / OpenSSH tarballs | MCP CVS |
 | CentOS Stream / EPEL / Fedora public dist-git | RHEL Customer Portal SRPMs |
-| Packages you wrote (`hello-mcp`) | Calling the result “RHEL” |
+| GitHub spec+SOURCES for image packages | Calling the result “RHEL” |
 
 Keep licenses. Ask compliance before pushing even public sources to **company** git.
 

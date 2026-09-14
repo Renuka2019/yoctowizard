@@ -1,3 +1,8 @@
+examples/mcp-sources/**/SOURCES/*.tar.gz filter=lfs diff=lfs merge=lfs -text
+examples/mcp-sources/**/SOURCES/*.tar.bz2 filter=lfs diff=lfs merge=lfs -text
+examples/mcp-sources/**/SOURCES/*.tar.xz filter=lfs diff=lfs merge=lfs -text
+examples/mcp-sources/**/SOURCES/*.tgz filter=lfs diff=lfs merge=lfs -text
+examples/mcp-sources/**/SOURCES/*.zip filter=lfs diff=lfs merge=lfs -text
 * text=auto eol=lf
 *.sh text eol=lf
 *.bb text eol=lf

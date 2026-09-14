@@ -1,24 +1,54 @@
-SUMMARY = "Rocket minimum image from git spec+SOURCES ({{ source_label }})"
-DESCRIPTION = "Rocket 1.0 minimum image: boot + ssh + tzdata + hello-mcp/mcp-banner from git. Kernel linux-vanilla-5.14."
+SUMMARY = "Rocket Linux image ({{ source_label }})"
+DESCRIPTION = "rocket_linux: RHEL-style GNU userspace + systemd + wget. \
+Runtime packages only. Kernel linux-rocket 5.14. Spec+SOURCES live on git."
 LICENSE = "MIT"
 
 inherit core-image
 
-IMAGE_FEATURES += "ssh-server-openssh"
+# core-image is the rootfs class (how the image is assembled). It is not
+# Poky's busybox boot packagegroup. Userland is packagegroup-rocket-linux.
 
-# Minimum set that actually boots and lets you log in.
-# packagegroup-core-boot = kernel + glibc + init + busybox (OE-Core).
-# openssh / tzdata = usable console. hello-mcp / mcp-banner = our git packages.
-IMAGE_INSTALL = "\
-    packagegroup-core-boot \
-    tzdata \
-    openssh \
-{% for pkg in packages %}
-    {{ pkg }} \
-{% endfor %}
-"
+IMAGE_FEATURES += "ssh-server-openssh package-management splash"
+SPLASH = "psplash"
 
-# Stable image name: x86_64_rocket.tar.gz (plus the usual qemu disk images).
-IMAGE_FSTYPES:append = " tar.gz"
-IMAGE_NAME = "x86_64_rocket"
-IMAGE_LINK_NAME = "x86_64_rocket"
+# Runtime only. Do not IMAGE_INSTALL autoconf, automake, gcc, or *-native.
+# RHEL-style set: GNU userland + systemd + network + rpm/dnf.
+# git-acl / git-attr come from GitHub spec+SOURCES (validated adapters).
+IMAGE_INSTALL = "packagegroup-rocket-linux"
+
+# Deployed name: rocket_linux-<machine>.rootfs.tar.gz (and qemu disks).
+IMAGE_BASENAME = "rocket_linux"
+IMAGE_NAME = "rocket_linux"
+IMAGE_LINK_NAME = "rocket_linux"
+IMAGE_FSTYPES:append = " tar.gz ext4 wic"
+
+# Legacy BIOS + MBR + syslinux. genericx86-64 defaults to EFI/GPT/grub-efi.
+WKS_FILE:forcevariable = "rocket-bios.wks"
+EFI_PROVIDER:forcevariable = ""
+MACHINE_FEATURES:remove = "efi"
+IMAGE_EFI_BOOT_FILES = ""
+WKS_FILE_DEPENDS += "syslinux syslinux-native dosfstools-native mtools-native"
+INITRD = "${DEPLOY_DIR_IMAGE}/initramfs.img"
+do_image_wic[depends] += "rocket-initramfs:do_image_complete virtual/kernel:do_deploy"
+# RHEL-style: vmlinuz + initramfs.img (and bzImage, same kernel).
+IMAGE_BOOT_FILES:append = " bzImage vmlinuz initramfs.img"
+
+# Always ship /boot/vmlinuz even if kernel packaging split drops it.
+ROOTFS_POSTPROCESS_COMMAND += "rocket_install_vmlinuz; "
+rocket_install_vmlinuz() {
+    boot="${IMAGE_ROOTFS}/boot"
+    [ -d "$boot" ] || return 0
+    if [ -e "$boot/bzImage" ]; then
+        ln -sfn bzImage "$boot/vmlinuz"
+    fi
+    for img in "$boot"/bzImage-*; do
+        [ -e "$img" ] || continue
+        ver=$(basename "$img" | sed 's/^bzImage-//')
+        ln -sfn "$(basename "$img")" "$boot/vmlinuz-$ver"
+        ln -sfn "vmlinuz-$ver" "$boot/vmlinuz"
+        break
+    done
+    if [ -e "${DEPLOY_DIR_IMAGE}/initramfs.img" ]; then
+        install -m 0644 "${DEPLOY_DIR_IMAGE}/initramfs.img" "$boot/initramfs.img"
+    fi
+}

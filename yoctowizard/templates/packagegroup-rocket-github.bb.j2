@@ -1,0 +1,17 @@
+SUMMARY = "Rocket Linux GitHub-owned runtime (not Poky recipes-core)"
+DESCRIPTION = "Every entry is a git-* recipe from GitHub spec+SOURCES \
+(CentOS Stream / EPEL / Fedora). \
+Build-only tools stay off the image. libc/init remain OE factory recipes."
+LICENSE = "MIT"
+
+inherit packagegroup
+
+# meta-rocket-github sits above meta-yoctowizard (BBFILE_PRIORITY 20).
+# IMAGE_INSTALL is this packagegroup, not Poky packagegroup-core-boot
+# and not Poky recipes-core bash/coreutils when a git recipe exists.
+
+RDEPENDS:${PN} = "\
+{% for pkg in github_runtime_packages %}
+    {{ pkg }} \
+{% endfor %}
+"

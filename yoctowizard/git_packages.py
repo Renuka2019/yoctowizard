@@ -9,7 +9,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from yoctowizard.catalog import BASIC_PACKAGES, CatalogEntry, by_name
+from yoctowizard.catalog import BASIC_PACKAGES, CatalogEntry, DROPPED_PACKAGES, by_name
 from yoctowizard.spec_parser import Spec, parse_spec
 
 _SPEC_DIRS = ("", "SPECS", "specs")
@@ -57,6 +57,8 @@ def discover_packages(root: Path) -> list[GitPackage]:
     if not root.is_dir():
         return found
     for child in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        if child.name in DROPPED_PACKAGES:
+            continue
         spec_path = _find_spec(child)
         if spec_path is None:
             continue
@@ -73,7 +75,9 @@ def discover_packages(root: Path) -> list[GitPackage]:
                 spec=spec,
                 source_dir=source_dir,
                 source_files=source_files,
-                catalog=catalog.get(spec.recipe_name) or catalog.get(spec.name),
+                catalog=catalog.get(spec.recipe_name)
+                or catalog.get(spec.name)
+                or catalog.get(child.name),
             )
         )
     return found
@@ -100,10 +104,9 @@ def materialize_tree(root: Path) -> Path:
             "url": entry.url,
             "tarball": entry.tarball,
             "local": entry.local,
+            "need": entry.need,
         }
         (pkg / "source.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-    _write_local_hello(root / "hello-mcp")
-    _write_local_banner(root / "mcp-banner")
     readme = root / "README.md"
     if not readme.exists():
         readme.write_text(_tree_readme(), encoding="utf-8", newline="\n")
@@ -235,6 +238,8 @@ def _build_section(entry: CatalogEntry) -> str:
         return "./config --prefix=/usr\nmake"
     if entry.build == "kernel":
         return "make x86_64_defconfig\nmake"
+    if entry.build == "factory":
+        return "# Factory package: spec+SOURCES on git. OE (glibc/systemd/gcc-cross) still builds it."
     if entry.build == "tzdata":
         return "# timezone data; unpacked in %%prep"
     return "%configure\nmake"
@@ -244,111 +249,44 @@ def _install_section(entry: CatalogEntry) -> str:
     if entry.build == "make":
         return "make install DESTDIR=%{buildroot} PREFIX=/usr"
     if entry.build == "install":
-        return "install -D -m 0755 mcp-banner.sh %{buildroot}%{_bindir}/mcp-banner"
+        return "install -D -m 0755 * %{buildroot}%{_bindir}/ || true"
     if entry.build == "busybox":
         return "make install CONFIG_PREFIX=%{buildroot}"
     if entry.build == "kernel":
         return "# kernel image installed by Yocto kernel class"
+    if entry.build == "factory":
+        return "# not installed from this spec; OE recipe provides the image/toolchain copy"
     if entry.build == "tzdata":
         return "install -d %{buildroot}/usr/share/zoneinfo\ncp -a * %{buildroot}/usr/share/zoneinfo/ || true"
     return "make install DESTDIR=%{buildroot}"
 
 
-def _write_local_hello(pkg: Path) -> None:
-    sources = pkg / "SOURCES"
-    sources.mkdir(parents=True, exist_ok=True)
-    (sources / "hello-mcp.c").write_text(
-        """#include <stdio.h>
-
-int main(void)
-{
-    puts("hello-mcp 1.0");
-    puts("built by Yocto from git spec+SOURCES (not mcp-mock)");
-    return 0;
-}
-""",
-        encoding="utf-8",
-        newline="\n",
-    )
-    (sources / "Makefile").write_text(
-        """CC ?= gcc
-CFLAGS ?= -O2 -Wall
-PREFIX ?= /usr
-BINDIR ?= $(PREFIX)/bin
-
-.PHONY: all install clean
-
-all: hello-mcp
-
-hello-mcp: hello-mcp.c
-\t$(CC) $(CFLAGS) $(LDFLAGS) -o $@ hello-mcp.c
-
-install: hello-mcp
-\tinstall -d $(DESTDIR)$(BINDIR)
-\tinstall -m 0755 hello-mcp $(DESTDIR)$(BINDIR)/hello-mcp
-
-clean:
-\trm -f hello-mcp
-""",
-        encoding="utf-8",
-        newline="\n",
-    )
-    (sources / "LICENSE").write_text(_mit(), encoding="utf-8", newline="\n")
-
-
-def _write_local_banner(pkg: Path) -> None:
-    sources = pkg / "SOURCES"
-    sources.mkdir(parents=True, exist_ok=True)
-    (sources / "mcp-banner.sh").write_text(
-        """#!/bin/sh
-echo "YoctoWizard customer image"
-echo "built from git spec+SOURCES — not mcp-mock"
-""",
-        encoding="utf-8",
-        newline="\n",
-    )
-    (sources / "LICENSE").write_text(_mit(), encoding="utf-8", newline="\n")
-
-
-def _mit() -> str:
-    return """MIT License
-
-Copyright (c) 2026 YoctoWizard demo
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-"""
-
-
 def _tree_readme() -> str:
-    return """# mcp-sources — basic-functionality packages on git
+    return """# mcp-sources — Rocket Linux packages on git
 
 This tree is the stand-in for CVS. **Do not copy MCP CVS or RHEL portal SRPMs.**
 
 Each directory is one package:
 
 ```
-hello-mcp/
-  hello-mcp.spec
+acl/
+  acl.spec
   SOURCES/          ← tarball or files
   source.json       ← public download URL
 ```
 
-`hello-mcp` and `mcp-banner` are fully in git (you wrote them).
+**Runtime** packages (wget, bash, coreutils, …) belong on rocket_linux after they build.
+**Build** packages (bison, gettext, elfutils, …) are compiled to *make* those packages; they are not installed on the image.
+**Factory** (glibc, systemd, gcc) still has spec+SOURCES here so GitHub holds the sources; OE builds them.
 
-Everything else is a **public** tarball (GNU, kernel.org, busybox, OpenSSH, …)
-the same projects CentOS Stream / EPEL rebuild. Run:
+Sources are **public** tarballs / src.rpm (GNU, kernel.org, CentOS Stream, EPEL, Fedora). Run:
 
 ```
 yoctowizard fetch-sources
+yoctowizard own --rhel-image
 ```
 
 That fills `SOURCES/` so Yocto never has to download those packages itself.
+Then `bitbake rocket-fromgit` builds every spec recipe that has sources.
 """
+

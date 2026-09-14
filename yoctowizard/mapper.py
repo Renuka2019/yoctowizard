@@ -77,7 +77,7 @@ def map_packages(packages: list[ManifestPackage]) -> MapResult:
         name = pkg.name.strip()
         if name in KERNEL_NAMES:
             kernel_requested = True
-            skipped.append((name, "handled by linux-vanilla-5.14 recipe"))
+            skipped.append((name, "handled by linux-rocket 5.14 recipe"))
             continue
         if name in skip:
             skipped.append((name, skip[name]))

@@ -1,19 +1,66 @@
-# Rocket — our distribution (not Poky as the product name).
-# Poky is still the build engine; this file is our distro policy and branding.
-require conf/distro/poky.conf
+# Rocket Linux owns its distro policy. OpenEmbedded remains the build engine;
+# do not inherit conf/distro/poky.conf (Poky's product policy).
+require conf/distro/include/default-providers.inc
+require conf/distro/include/default-versions.inc
+require conf/distro/include/default-distrovars.inc
+require conf/distro/include/yocto-uninative.inc
+require conf/distro/include/security_flags.inc
 
-DISTRO_NAME = "Rocket"
+DISTRO = "rocket"
+DISTRO_NAME = "Rocket Linux"
 DISTRO_VERSION = "1.0"
 DISTRO_CODENAME = "wizard"
 MAINTAINER = "YoctoWizard <yoctowizard@example.com>"
+TCLIBC = "glibc"
+INHERIT += "uninative"
+LOCALCONF_VERSION = "2"
 
 PACKAGE_CLASSES = "package_rpm"
 TARGET_VENDOR = "-rocket"
+SDK_VENDOR = "-rocketsdk"
+SDK_VERSION = "${DISTRO_VERSION}"
+SDK_NAME = "${DISTRO}-${TCLIBC}-${SDKMACHINE}-${IMAGE_BASENAME}-${TUNE_PKGARCH}-${MACHINE}"
+SDKPATHINSTALL = "/opt/rocket/${SDK_VERSION}"
+DISTRO_EXTRA_RDEPENDS = ""
+DISTRO_EXTRA_RRECOMMENDS = ""
 
-# CPU family is x86_64 (same RPM arch label as IBM/RHEL).
-# MACHINE genericx86-64 = generic 64-bit PC; qemux86-64 still works for QEMU.
-PKGR:append:class-target = ".rocket"
+# RPM: name-version-rocket.${PR}.arch  e.g. git-acl-2.4.0-rocket.1.x86_64.rpm
+PKGR:class-target = "rocket.${PR}"
 TUNE_PKGARCH = "x86_64"
 
-# Override Poky: do not use linux-yocto. Our kernel recipe is linux-vanilla-5.14.
-PREFERRED_PROVIDER_virtual/kernel = "linux-vanilla-5.14"
+# Override Poky: do not use linux-yocto. Our kernel recipe is linux-rocket
+# (PN cannot be "linux" — that token is in OVERRIDES). Do not BBMASK
+# linux-yocto: meta-yocto-bsp linux-yocto*.bbappend files would then have
+# no recipe to apply to.
+PREFERRED_PROVIDER_virtual/kernel = "linux-rocket"
+PREFERRED_PROVIDER_attr:class-target = "git-attr"
+PREFERRED_PROVIDER_acl:class-target = "git-acl"
+require conf/distro/rocket-github-providers.inc
+{% for preference in owned_provider_preferences %}
+PREFERRED_PROVIDER_{{ preference.provider }}:class-target = "{{ preference.recipe }}"
+{% endfor %}
+
+# Do not BBMASK Poky recipes: they may also provide required *-native variants.
+
+# genericx86-64 machine file defaults to grub-efi + genericx86.wks.in.
+# forcevariable wins over the machine config.
+EFI_PROVIDER:forcevariable = ""
+WKS_FILE:forcevariable = "rocket-bios.wks"
+MACHINE_FEATURES:remove = "efi"
+
+# Boot splash: psplash needs a framebuffer (QEMU -vga std, not -nographic).
+APPEND:append = " quiet splash vga=791"
+QB_KERNEL_CMDLINE_APPEND:append = " quiet splash vga=791"
+
+# RHEL-style: systemd + PAM + GNU coreutils, not busybox/sysv.
+DISTRO_FEATURES:append = " pam systemd"
+DISTRO_FEATURES_BACKFILL_CONSIDERED += "sysvinit"
+VIRTUAL-RUNTIME_init_manager = "systemd"
+VIRTUAL-RUNTIME_initscripts = "systemd-compat-units"
+VIRTUAL-RUNTIME_login_manager = "shadow"
+VIRTUAL-RUNTIME_dev_manager = "udev"
+# GNU userland (coreutils/util-linux/…), not busybox. This is distro policy
+# so boot scripts do not pull busybox; the image still uses packagegroup-rocket-linux.
+VIRTUAL-RUNTIME_base-utils = "packagegroup-core-base-utils"
+VIRTUAL-RUNTIME_base-utils-hwclock = "util-linux-hwclock"
+VIRTUAL-RUNTIME_base-utils-syslog = "systemd"

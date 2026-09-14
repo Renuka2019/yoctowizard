@@ -1,0 +1,90 @@
+# PN is linux-rocket, not linux: BitBake puts "linux" in OVERRIDES (pn-overrides QA).
+SUMMARY = "Linux kernel 5.14.0"
+DESCRIPTION = "kernel.org 5.14 with in-tree x86_64_defconfig. Source from git SOURCES when present."
+SECTION = "kernel"
+LICENSE = "GPL-2.0-only"
+LIC_FILES_CHKSUM = "file://COPYING;md5=6bc538ed5bd9a7fc9398086aedcd7e46"
+
+inherit kernel
+
+DEPENDS += "bc-native bison-native flex-native elfutils-native openssl-native"
+
+LINUX_VERSION = "5.14.0"
+PV = "${LINUX_VERSION}"
+PR = "1"
+
+{% if kernel_tarball %}
+# Tarball copied from git mcp-sources/linux/SOURCES — BitBake does not download it.
+# Must be kernel.org linux-5.14.tar.xz, not linux-5.14.0-*.el9 (RHEL tree).
+SRC_URI = "file://{{ kernel_tarball }} \
+           file://defconfig-rocket.cfg"
+S = "${WORKDIR}/{{ kernel_unpack_dir }}"
+{% else %}
+# kernel.org uses linux-5.14.tar.xz (not linux-5.14.0.tar.xz). Prefer a git tarball.
+SRC_URI = "https://cdn.kernel.org/pub/linux/kernel/v5.x/linux-5.14.tar.xz \
+           file://defconfig-rocket.cfg"
+SRC_URI[sha256sum] = "7e3d2694d59b4f861c6d96a98d7cd6a8acaa52eac6b347146436c06b3518e2b6"
+S = "${WORKDIR}/linux-5.14"
+{% endif %}
+
+COMPATIBLE_MACHINE = "qemux86-64|genericx86-64"
+# x86 make target is bzImage. RHEL-style name is vmlinuz (same file).
+# Kirkstone packages the image as kernel-image-bzimage, not kernel-image.
+KERNEL_IMAGETYPE = "bzImage"
+KBUILD_DEFCONFIG = "x86_64_defconfig"
+# Separate ramfs next to vmlinuz (RHEL-style). Not bundled into the kernel.
+INITRAMFS_IMAGE = "rocket-initramfs"
+FILES:${KERNEL_PACKAGE_NAME}-image-bzimage:append = " /${KERNEL_IMAGEDEST}/vmlinuz /${KERNEL_IMAGEDEST}/vmlinuz-${KERNEL_VERSION}"
+
+do_install:append() {
+    dest="${D}/${KERNEL_IMAGEDEST}"
+    src=""
+    if [ -e "${dest}/${KERNEL_IMAGETYPE}-${KERNEL_VERSION}" ]; then
+        src="${dest}/${KERNEL_IMAGETYPE}-${KERNEL_VERSION}"
+    elif [ -e "${dest}/${KERNEL_IMAGETYPE}" ]; then
+        src="${dest}/${KERNEL_IMAGETYPE}"
+    fi
+    if [ -n "$src" ]; then
+        install -m 0644 "$src" "${dest}/vmlinuz-${KERNEL_VERSION}"
+        ln -sfn "vmlinuz-${KERNEL_VERSION}" "${dest}/vmlinuz"
+    fi
+}
+
+do_deploy:append() {
+    if [ -e "${DEPLOYDIR}/${KERNEL_IMAGETYPE}" ]; then
+        install -m 0644 "${DEPLOYDIR}/${KERNEL_IMAGETYPE}" "${DEPLOYDIR}/vmlinuz"
+        install -m 0644 "${DEPLOYDIR}/${KERNEL_IMAGETYPE}" "${DEPLOYDIR}/vmlinuz-${KERNEL_VERSION}"
+    fi
+    for ramfs in \
+        "${DEPLOY_DIR_IMAGE}/initramfs.img" \
+        "${DEPLOY_DIR_IMAGE}/rocket-initramfs.cpio.gz" \
+        "${DEPLOY_DIR_IMAGE}/rocket-initramfs-${MACHINE}.cpio.gz"; do
+        if [ -e "$ramfs" ]; then
+            install -m 0644 "$ramfs" "${DEPLOYDIR}/initramfs.img"
+            install -m 0644 "$ramfs" "${DEPLOYDIR}/initramfs-${KERNEL_VERSION}.img"
+            break
+        fi
+    done
+}
+
+do_deploy[depends] += "rocket-initramfs:do_image_complete"
+
+python() {
+    uri = d.getVar("SRC_URI") or ""
+    if ".el" in uri or "rhel" in uri.lower():
+        bb.fatal(
+            "linux-rocket must use kernel.org linux-5.14.tar.xz. "
+            "The RHEL linux-5.14.0-*.el9 tarball fails x86_64_defconfig "
+            "(init_cfs_bandwidth). Run: yoctowizard fetch-sources --package linux"
+        )
+}
+
+do_configure:prepend() {
+    if [ ! -e ${B}/.config ]; then
+        oe_runmake -C ${S} O=${B} CC="${KERNEL_CC}" LD="${KERNEL_LD}" ${KBUILD_DEFCONFIG}
+    fi
+    if [ -f ${WORKDIR}/defconfig-rocket.cfg ] && [ -e ${B}/.config ]; then
+        ${S}/scripts/kconfig/merge_config.sh -m -O ${B} ${B}/.config ${WORKDIR}/defconfig-rocket.cfg
+        oe_runmake -C ${S} O=${B} CC="${KERNEL_CC}" LD="${KERNEL_LD}" olddefconfig
+    fi
+}

@@ -10,7 +10,6 @@ repos:
     path: {{ poky_path }}
     layers:
       meta:
-      meta-poky:
       meta-yocto-bsp:
 
   meta-openembedded:
@@ -27,6 +26,9 @@ repos:
   meta-yoctowizard:
     path: ./meta-yoctowizard
 
+  meta-rocket-github:
+    path: ./meta-rocket-github
+
 local_conf_header:
   kirkstone-fromgit: |
     MACHINE = "{{ machine }}"
@@ -35,16 +37,26 @@ local_conf_header:
     DISTRO_FEATURES:append = " pam systemd"
     VIRTUAL-RUNTIME_init_manager = "systemd"
     DISTRO_FEATURES_BACKFILL_CONSIDERED += "sysvinit"
-    VIRTUAL-RUNTIME_initscripts = ""
-    PREFERRED_PROVIDER_virtual/kernel = "linux-vanilla-5.14"
+    VIRTUAL-RUNTIME_initscripts = "systemd-compat-units"
+    VIRTUAL-RUNTIME_login_manager = "shadow"
+    VIRTUAL-RUNTIME_dev_manager = "udev"
+    VIRTUAL-RUNTIME_base-utils = "packagegroup-core-base-utils"
+    PREFERRED_PROVIDER_virtual/kernel = "linux-rocket"
     BB_NUMBER_THREADS ?= "${@oe.utils.cpu_count()}"
     PARALLEL_MAKE ?= "-j ${@oe.utils.cpu_count()}"
     PACKAGE_CLASSES = "package_rpm"
+{% if runtime_phase == "complete" %}
+    # Rebuild everything against Rocket's final libc/init provider boundary.
+    TMPDIR = "${TOPDIR}/tmp-rocket-complete"
+{% endif %}
     # Keep downloads and sstate *outside* tmp so the next package/image
     # is much faster (this is how Yocto beats a cold mock chroot on rebuilds).
     DL_DIR ?= "${TOPDIR}/../downloads"
     SSTATE_DIR ?= "${TOPDIR}/../sstate-cache"
-    INHERIT += "ccache"
+    INHERIT += "ccache buildhistory"
+    BUILDHISTORY_COMMIT = "0"
+    IMAGE_CLASSES += "testimage"
+    TEST_SUITES = "ping ssh"
     IMAGE_FSTYPES:append = " tar.gz"
     # Git packages use file:// in recipes-fromgit. Do not let BitBake
     # rewrite those SRC_URI entries to the network.

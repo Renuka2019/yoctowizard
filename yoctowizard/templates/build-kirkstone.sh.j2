@@ -2,13 +2,24 @@
 # Build from the generated Kirkstone project on the Linux VM.
 # Must be bash: Poky's oe-init-build-env uses BASH_SOURCE (dash/sh fails).
 # Usage:
-#   ./build-kirkstone.sh                  # full image
-#   ./build-kirkstone.sh --package hello-mcp   # one package (like mockbuild)
+#   ./build-kirkstone.sh --kernel              # linux-rocket (5.14)
+#   ./build-kirkstone.sh --packages            # all git spec recipes
+#   ./build-kirkstone.sh --image               # rocket-linux → rocket_linux
+#   ./build-kirkstone.sh --test                # boot under QEMU; run ping/SSH tests
+#   ./build-kirkstone.sh --all                 # kernel, then packages, then image
+#   ./build-kirkstone.sh --package git-acl     # one recipe (like mockbuild)
+# Add --offline after DL_DIR/layers are populated to forbid network fetches.
 set -e
 
 POKY="{{ poky_path }}"
 ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-TARGET="{{ image_name }}"
+IMAGE="{{ image_name }}"
+KERNEL="linux-rocket"
+FROMGIT_RECIPES="{{ fromgit_recipes | join(' ') }}"
+
+MODE="image"
+TARGET=""
+OFFLINE=0
 
 # BitBake requires a UTF-8 locale.
 export LANG="${LANG:-en_US.UTF-8}"
@@ -20,15 +31,37 @@ fi
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --offline)
+      OFFLINE=1
+      shift
+      ;;
     --package|-p)
+      MODE="package"
       TARGET="$2"
       shift 2
       ;;
+    --kernel)
+      MODE="kernel"
+      shift
+      ;;
+    --packages)
+      MODE="packages"
+      shift
+      ;;
     --image)
-      TARGET="{{ image_name }}"
+      MODE="image"
+      shift
+      ;;
+    --test)
+      MODE="test"
+      shift
+      ;;
+    --all)
+      MODE="all"
       shift
       ;;
     *)
+      MODE="package"
       TARGET="$1"
       shift
       ;;
@@ -40,34 +73,104 @@ if [ ! -f "$POKY/oe-init-build-env" ]; then
   exit 1
 fi
 
-if command -v kas >/dev/null 2>&1 && [ "$TARGET" = "{{ image_name }}" ]; then
-  echo "Building image with kas..."
-  exec kas build "$ROOT/kas.yml"
-fi
-
-echo "Building target: $TARGET"
+echo "Mode: $MODE"
 # Do not use set -u: Poky reads unset vars such as BBSERVER.
 # shellcheck disable=SC1091
 . "$POKY/oe-init-build-env" "$ROOT/build"
 
 bitbake-layers add-layer "$ROOT/meta-yoctowizard" || true
+bitbake-layers add-layer "$ROOT/meta-rocket-github" || true
 
-grep -q 'PREFERRED_PROVIDER_virtual/kernel' conf/local.conf || cat >> conf/local.conf <<'EOF'
-PREFERRED_PROVIDER_virtual/kernel = "linux-vanilla-5.14"
+# Always last in local.conf so an old DISTRO=poky / linux-yocto cannot win.
+# MACHINE is genericx86-64 for a new Rocket Linux tree. Do not reuse a qemux86-64 tmp/.
+conf="$ROOT/build/conf/local.conf"
+sed -i -E '/^DISTRO[[:space:]]*(\?\?=|\?=|=)/d' "$conf"
+sed -i -E '/^MACHINE[[:space:]]*(\?\?=|\?=|=)/d' "$conf"
+sed -i -E '/^PREFERRED_PROVIDER_virtual\/kernel/d' "$conf"
+cat >> "$conf" <<'EOF'
+# yoctowizard: distro + kernel + machine (must be last)
+DISTRO = "rocket"
 MACHINE = "{{ machine }}"
+PREFERRED_PROVIDER_virtual/kernel = "linux-rocket"
 PACKAGE_CLASSES = "package_rpm"
+{% if runtime_phase == "complete" %}
+# Provider boundary: never reuse objects built against the bootstrap libc/init.
+TMPDIR = "${TOPDIR}/tmp-rocket-complete"
+{% endif %}
 EOF
-grep -q 'DISTRO = "rocket"' conf/local.conf || echo 'DISTRO = "rocket"' >> conf/local.conf
-grep -q 'SSTATE_DIR' conf/local.conf || cat >> conf/local.conf <<'EOF'
+grep -q 'SSTATE_DIR' "$conf" || cat >> "$conf" <<'EOF'
 DL_DIR ?= "${TOPDIR}/../downloads"
 SSTATE_DIR ?= "${TOPDIR}/../sstate-cache"
 INHERIT += "ccache"
+INHERIT += "buildhistory"
+BUILDHISTORY_COMMIT = "0"
+IMAGE_CLASSES += "testimage"
+TEST_SUITES = "ping ssh"
 EOF
 
-bitbake "$TARGET"
+echo "DISTRO/kernel from local.conf:"
+grep -E '^(DISTRO|PREFERRED_PROVIDER_virtual/kernel) ' "$conf" || true
+
+run_bitbake() {
+  echo "Building target: $*"
+  if [ "$OFFLINE" -eq 1 ]; then
+    bitbake -R "$ROOT/conf/offline.conf" "$@"
+  else
+    bitbake "$@"
+  fi
+}
+
+case "$MODE" in
+  kernel)
+    run_bitbake "$KERNEL"
+    ;;
+  packages)
+    run_bitbake rocket-fromgit
+    ;;
+  image)
+    run_bitbake "$IMAGE"
+    ;;
+  test)
+    run_bitbake "$IMAGE"
+    run_bitbake -c testimage "$IMAGE"
+    ;;
+  all)
+    run_bitbake "$KERNEL"
+    run_bitbake rocket-fromgit
+    run_bitbake "$IMAGE"
+    ;;
+  package)
+    if [ -z "$TARGET" ]; then
+      echo "Missing recipe name for --package" >&2
+      exit 1
+    fi
+    run_bitbake "$TARGET"
+    ;;
+  *)
+    echo "Unknown mode: $MODE" >&2
+    exit 1
+    ;;
+esac
 
 echo
-echo "RPMs (if this was a package build):"
-echo "  $ROOT/build/tmp/deploy/rpm/"
-echo "Images:"
-echo "  $ROOT/build/tmp/deploy/images/{{ machine }}/"
+echo "RPMs: $ROOT/build/{{ tmp_dir_name }}/deploy/rpm/"
+mach=$(sed -n 's/^MACHINE[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$ROOT/build/conf/local.conf" | tail -1)
+mach="${mach:-{{ machine }}}"
+echo "Images: $ROOT/build/{{ tmp_dir_name }}/deploy/images/${mach}/"
+echo "Kernel image (after --kernel): $ROOT/build/{{ tmp_dir_name }}/deploy/images/${mach}/"
+{% if strict_runtime %}
+if [ "$MODE" = "image" ] || [ "$MODE" = "all" ] || [ "$MODE" = "test" ]; then
+  found_manifest=""
+  for candidate in "$ROOT/build/{{ tmp_dir_name }}/deploy/images/${mach}/rocket_linux-"*.rootfs.manifest \
+                   "$ROOT/build/{{ tmp_dir_name }}/deploy/images/${mach}/rocket_linux.rootfs.manifest"; do
+    if [ -f "$candidate" ]; then
+      found_manifest="$candidate"
+    fi
+  done
+  if [ -z "$found_manifest" ]; then
+    echo "Rocket runtime manifest not found" >&2
+    exit 1
+  fi
+  python3 "$ROOT/verify-runtime-provenance.py" "$found_manifest"
+fi
+{% endif %}

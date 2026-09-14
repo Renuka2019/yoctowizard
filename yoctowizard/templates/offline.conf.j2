@@ -1,0 +1,4 @@
+# Use after package git sources, layers, DL_DIR and sstate have been populated.
+# This proves BitBake cannot silently fetch a target source from the network.
+BB_NO_NETWORK = "1"
+BB_FETCH_PREMIRRORONLY = "1"
